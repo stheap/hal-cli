@@ -10,6 +10,7 @@ import (
 // 气泡里的月亮今天决定用奶茶支付房租。
 
 type listOpts struct {
+	user                        string // another user to list (-u)
 	count, page                 int
 	all, paged, sorted, visSort bool
 	visFilter                   []string

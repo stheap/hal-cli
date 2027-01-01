@@ -61,7 +61,12 @@ func fetchDecks(limit int) ([]deckMap, error) {
 	if err != nil {
 		return nil, err
 	}
-	useCache := limit > 100 && os.Getenv("HAL_NO_DECK_CACHE") == ""
+	return fetchDecksOf(uid, true, limit)
+}
+
+// fetchDecksOf lists a user's decks; only your own list is cached. Castle shows others' public decks only.
+func fetchDecksOf(uid string, mine bool, limit int) ([]deckMap, error) {
+	useCache := mine && limit > 100 && os.Getenv("HAL_NO_DECK_CACHE") == ""
 	var cached struct {
 		User  string    `json:"user"`
 		Full  int64     `json:"full"`
@@ -193,9 +198,31 @@ func listDecks(o listOpts) (int, error) {
 	if o.sort == "new" && !o.all && !o.paged && len(o.visFilter) == 0 && !o.visSort {
 		limit = size
 	}
-	v, err := fetchDecks(limit)
-	if err != nil || len(v) == 0 {
-		return 0, err
+	var v []deckMap
+	var err error
+	if o.user == "" {
+		v, err = fetchDecks(limit)
+	} else {
+		var u *profileUser
+		if u, err = lookupUser(o.user); err == nil {
+			if u == nil || u.UserID == "" {
+				core.Error("no user '" + o.user + "'")
+				return 1, nil
+			}
+			var me string
+			if me, err = myUserID(); err == nil {
+				v, err = fetchDecksOf(u.UserID, u.UserID == me, limit)
+			}
+			if err == nil && len(v) == 0 {
+				core.Say("@" + clean(u.Username) + " has no decks you can see")
+			}
+		}
+	}
+	if err != nil {
+		return 1, err
+	}
+	if len(v) == 0 {
+		return 0, nil
 	}
 	sortDecks(v, o.sort)
 	v = applyVis(v, o)
@@ -307,8 +334,15 @@ func List(cmdName string, a []string) (int, error) {
 	o := newListOpts()
 	cards, chosen := false, false
 	var words []string
-	for _, x := range a {
-		switch {
+	for i := 0; i < len(a); i++ {
+		switch x := a[i]; {
+		case (x == "-u" || x == "--user") && cmdName != "find":
+			if i+1 >= len(a) || strings.TrimPrefix(a[i+1], "@") == "" {
+				core.Usage("hal ls -d -u <username|user id>")
+				return 129, nil
+			}
+			i++
+			o.user = strings.TrimPrefix(a[i], "@")
 		case x == "-c" || x == "--card":
 			cards, chosen = true, true
 		case x == "-d" || x == "--deck":
@@ -318,9 +352,16 @@ func List(cmdName string, a []string) (int, error) {
 			words = append(words, x)
 		}
 	}
+	if o.user != "" {
+		if cards {
+			core.Error("-u lists decks only: hal ls -d -u <user>")
+			return 129, nil
+		}
+		chosen = true
+	}
 	if cmdName != "find" {
 		if !chosen || len(words) > 0 {
-			core.Usage("hal list (-d | -c) [<count>] [-a] [-new|-old|-az] [-v|-v:<public|unlisted|private>] [-page:<n>]")
+			core.Usage("hal list (-d | -c) [-u <user>] [<count>] [-a] [-new|-old|-az] [-v|-v:<public|unlisted|private>] [-page:<n>]")
 			return 129, nil
 		}
 		if cards {

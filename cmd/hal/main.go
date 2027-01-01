@@ -34,6 +34,8 @@ account
    login | logout | whoami
    deploy [<deck>]               local card editor (also: serve)
    ls -s | rm -s <n>|-a          list or stop deploy sessions
+   ls -d -u <user>               another user's decks (public ones)
+   ls -b [<deck>]                your boosted decks, or who boosted a deck
    ls -fr | -fg [<user>]         followers / following (yours by default) [-n N|-a]
    ls -l                         loaders you can use, ranked by ID (* = current)
    loader [<ID>]                 show the loader Play uses, or switch to another
@@ -95,6 +97,13 @@ func run(a []string) (int, error) {
 		return editor.Deploy()
 	case cmd == "loader":
 		return cli.Loader(rest)
+	case (cmd == "list" || cmd == "ls") && slices.ContainsFunc(rest, cli.BoostFlag):
+		if core.Token() == "" {
+			if err := netx.Login(); err != nil {
+				return 1, err
+			}
+		}
+		return cli.BoostList(rest)
 	case (cmd == "list" || cmd == "ls") && slices.ContainsFunc(rest, cli.FollowFlag):
 		if core.Token() == "" {
 			if err := netx.Login(); err != nil {

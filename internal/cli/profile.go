@@ -3,7 +3,9 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"strings"
+	"time"
 
 	"hal/internal/core"
 	"hal/internal/netx"
@@ -28,6 +30,14 @@ type profileUser struct {
 }
 
 const profileFields = "userId username isSuspended followersCount followingCount dwellerTier usernameBadge { url } about websiteUrl createdTime photo { url }"
+
+// preciseDate is localDate down to the millisecond, with the zone.
+func preciseDate(t time.Time) string {
+	if out, err := exec.Command("date", "-d", t.UTC().Format(time.RFC3339Nano), "+%d %b %Y %H:%M:%S.%3N (UTC%:z)").Output(); err == nil {
+		return strings.TrimSpace(string(out))
+	}
+	return t.UTC().Format("02 Jan 2006 15:04:05.000 (UTC)")
+}
 
 // bioText flattens `about`, which is either {message: [{text}]} or {rich: "<slate document JSON>"}.
 func bioText(about any) string {
@@ -119,7 +129,10 @@ func Profile(args []string) (int, error) {
 	if u.NameBadge != nil || (u.DwellerTier != nil && u.DwellerTier != "") {
 		dweller = "yes"
 	}
-	joined, _, _ := strings.Cut(u.Created, "T")
+	joined := u.Created
+	if t, err := time.Parse(time.RFC3339, u.Created); err == nil {
+		joined = preciseDate(t) + "  (" + span(t) + " ago)"
+	}
 	avatar := ""
 	if u.Photo != nil {
 		avatar = u.Photo.URL

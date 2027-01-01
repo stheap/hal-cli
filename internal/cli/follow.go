@@ -50,12 +50,7 @@ func FollowList(args []string) (int, error) {
 		err = netx.Query("query { u: me { "+profileFields+" } }", nil, &r)
 		u = r.U
 	} else {
-		if _, e := strconv.Atoi(ref); e == nil {
-			u, err = fetchProfile("query($v: ID!) { u: user(userId: $v) { "+profileFields+" } }", ref)
-		}
-		if u == nil {
-			u, err = fetchProfile("query($v: String!) { u: userForUsername(username: $v) { "+profileFields+" } }", ref)
-		}
+		u, err = lookupUser(ref)
 	}
 	if err != nil {
 		return 1, err
@@ -105,4 +100,17 @@ func FollowList(args []string) (int, error) {
 		}
 		token = r.C.Token
 	}
+}
+
+// lookupUser finds a profile by user id or username (a username can be digits too).
+func lookupUser(ref string) (*profileUser, error) {
+	var u *profileUser
+	var err error
+	if _, e := strconv.Atoi(ref); e == nil {
+		u, err = fetchProfile("query($v: ID!) { u: user(userId: $v) { "+profileFields+" } }", ref)
+	}
+	if u == nil {
+		u, err = fetchProfile("query($v: String!) { u: userForUsername(username: $v) { "+profileFields+" } }", ref)
+	}
+	return u, err
 }

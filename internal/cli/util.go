@@ -23,6 +23,7 @@ const utilUsage = `hal util <thing>
    friends                        friends playing right now
    search <text> [-n N]           people and decks matching a search
    deck <deck>                    title, creator, plays, reactions
+   age <deck>                     when a deck was made (exact for yours, "at least" for others)
    comments <deck> [-n N]         top comments on a deck
    notifs [-n N]                  your notifications
    user <name>                    a profile's id and follower counts
@@ -379,6 +380,11 @@ func utilRun(sub string, r []string) (int, error) {
 		for _, x := range core.Arr(k["reactions"]) {
 			core.Say(reactionLine(x, " "))
 		}
+	case "age":
+		if !need(len(r) > 0, "hal util age <deck>") {
+			return 129, nil
+		}
+		return deckAge(deckArg(r[0]))
 	case "comments":
 		n, r := takeN(r, 10)
 		if !need(len(r) > 0, "hal util comments <deck> [-n N]") {
