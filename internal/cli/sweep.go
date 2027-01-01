@@ -19,7 +19,7 @@ import (
 const (
 	sweepPage     = 50
 	sweepMaxPages = 400
-	sweepUsage    = "hal sweep comment <keywords>[, <username>] <deck> [-y] [--dry-run]"
+	sweepUsage    = "hal sweep cmt <keywords>[, <username>] <deck> [-y] [--dry-run]"
 )
 
 type comment struct {
@@ -300,7 +300,7 @@ func SweepComment(args []string) (int, error) {
 	}
 	done, failed := 0, 0
 	for _, c := range hits {
-		err := netx.Query("mutation($c: ID!, $t: Boolean) { deleteComment(commentId: $c, deleteThread: $t) { totalBricksEarnedCents numOwned } }",
+		err := netx.Query("mutation($c: ID!, $t: Boolean) { deleteComment(commentId: $c, deleteThread: $t) { __typename } }",
 			map[string]any{"c": c.ID, "t": false}, nil)
 		if err != nil {
 			failed++

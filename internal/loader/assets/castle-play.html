@@ -1,0 +1,83 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=color-scheme content=dark><meta name=theme-color content="#0e0d11">
+<title>XLoader test</title>
+<style>html,body{margin:0;height:100%;background:#0e0d11;color:#e6e0e9;font:13px monospace;overflow:hidden}canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,calc(100vh*5/7));height:min(100vh,calc(100vw*7/5));border-radius:14px;display:block;outline:0;touch-action:none}#log{position:fixed;left:8px;right:8px;bottom:8px;max-height:40%;overflow:auto;white-space:pre-wrap;word-break:break-word;background:#211f26e6;border-radius:12px;padding:10px;margin:0}</style>
+<canvas id=canvas tabindex=-1></canvas><pre id=log hidden></pre>
+<script>
+const q=new URLSearchParams(location.search),dbg=q.has('debug'),live=q.has('live'),lg=document.getElementById('log');
+const QQ=[];let first=true,last='',nlog=0;
+const flush=()=>{if(!QQ.length)return;const b=QQ.splice(0).join('\n');fetch('/api/xl-log'+(first?'?reset=1':''),{method:'POST',headers:{'X-Hal-Editor':'1'},body:b,keepalive:true}).catch(()=>{});first=false};
+setInterval(flush,500);
+const L=t=>{if(dbg){lg.hidden=false;lg.textContent+=t+'\n';lg.scrollTop=1e9}if(t!==last&&nlog<600){last=t;nlog++;QQ.push((performance.now()/1000).toFixed(2)+' '+t)}};
+const iso=crossOriginIsolated&&typeof SharedArrayBuffer!='undefined',V=iso&&!q.get('nt')?'main':'nothread';
+const AUTH=q.has('auth');const CS={authToken:AUTH?'hal-proxy':null,deckId:'',variables:null,nextCardSceneData:null,creatorUsername:null,isFocused:true,
+ dataRequest:(id,u)=>{L('dataRequest #'+id+' '+u);if(!AUTH&&!/^(\/hph\/|https:\/\/audio\.castle\.xyz\/)/.test(u))return;fetch(u).then(r=>r.arrayBuffer().then(b=>[r.ok,b])).then(([ok,b])=>{const h=new Uint8Array(b,0,Math.min(1,b.byteLength));if(h[0]===123){const s=new TextDecoder().decode(b),x=compatText(s);if(x!==s)b=new TextEncoder().encode(x).buffer}const n=b.byteLength,p=Module._malloc(n+1);Module.HEAPU8.set(new Uint8Array(b),p);Module.HEAPU8[p+n]=0;L('dataRequest #'+id+' -> '+(ok?'ok ':'fail ')+n+' bytes');Module._jsDataRequestCompleted(id,ok?1:0,p,n)}).catch(e=>L('dataRequest #'+id+' failed: '+e))},graphqlPostRequest:(id,b)=>{L('graphql #'+id+' '+b.slice(0,700));if(!AUTH)return;fetch('/api/xl-gql',{method:'POST',headers:{'X-Hal-Editor':'1','Content-Type':'application/json'},body:b}).then(r=>r.text().then(t=>[r.ok,t])).then(([ok,t])=>{t=compatText(t);const u=new TextEncoder().encode(t),p=Module._malloc(u.length+1);Module.HEAPU8.set(u,p);Module.HEAPU8[p+u.length]=0;L('graphql #'+id+' -> '+(ok?'ok ':'fail ')+t.length+' chars: '+t.slice(0,300));Module._jsGraphQLPostRequestComplete(id,ok?1:0,p)}).catch(e=>L('graphql #'+id+' failed: '+e))},
+ navigateToCardId:i=>goCard(i),navigateToDeckId:i=>L('navigateToDeckId '+i),openDownloadAppLink:()=>{}};
+window.Castle=CS;
+let VJ=null;
+for(const k of['variables','nextCardSceneData']){let v=null;Object.defineProperty(CS,k,{get(){return v},set(x){if(x===null&&v!==null){L('engine took Castle.'+k);if(k=='nextCardSceneData'&&VJ&&/[?&]resend=1/.test(location.search))setTimeout(()=>{CS.variables=VJ;L('variables sent again after the scene')},120)}v=x},configurable:true,enumerable:true})}
+L('page: variant '+V+', isolated '+iso);
+window.Module={canvas:document.getElementById('canvas'),print:t=>L('out: '+t),printErr:t=>L('err: '+t),onAbort:w=>L('ABORT '+w),locateFile:p=>'/player/'+V+'/'+p};
+onerror=(m,s,n)=>L('error: '+m);for(const k of['warn','error'])(c=>{console[k]=(...a)=>{try{L('console.'+k+': '+a.map(String).join(' ').slice(0,300))}catch(e){}c.apply(console,a)}})(console[k].bind(console));
+addEventListener('unhandledrejection',e=>L('rejection: '+String(e.reason).slice(0,300)));
+addEventListener('securitypolicyviolation',e=>L('csp: '+e.violatedDirective+' '+e.blockedURI));
+try{new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(q.get('nt')||/audio|castle\.xyz/.test(e.name))L('res '+e.initiatorType+' '+e.name.slice(0,90)+' '+(e.responseStatus||'')+' '+Math.round(e.transferSize||0))})).observe({type:'resource',buffered:true})}catch(e){}
+setInterval(()=>{const a=(window.Module&&Module.SDL2&&Module.SDL2.audioContext)||null;if(a&&a.state!==window.__as){window.__as=a.state;L('audioContext '+a.state)}},500);
+document.addEventListener('pointerdown',()=>L('pointerdown'),{once:true});
+const CX=+(q.get('ctx')||0);const scan=pat=>{const H=Module.HEAPU8,p=new TextEncoder().encode(pat),n=H.length,f=p[0],pl=p.length;let c=0;const as=(x,y)=>{let t='';for(let j=Math.max(0,x);j<y;j++){const b=H[j];t+=b>31&&b<127?String.fromCharCode(b):'.'}return t},hx=(x,y)=>Array.from(H.subarray(x,y),b=>b.toString(16).padStart(2,'0')).join('');for(let i=0;i<n-pl;i++){if(H[i]===f){let k=1;while(k<pl&&H[i+k]===p[k])k++;if(k===pl){c++;if(CX&&!/"/.test(as(i-24,i))){for(let o=-CX;o<CX;o+=32)L('ctx '+(i+o)+' '+hx(i+o,i+o+32)+' '+as(i+o,i+o+32))}else if(c<=14)L('scan '+pat+' @'+i+' ['+as(i-24,i)+'|'+as(i,i+48)+'] +'+hx(i+pl,i+pl+24))}}}L('scan '+pat+': '+c+' hits in '+(n>>20)+' MB')};
+const SC=(q.get('scan')||'').split(',').filter(Boolean);if(SC.length)for(const t of [3500,9000])setTimeout(()=>{try{L('scan pass at '+t+'ms');SC.forEach(scan)}catch(e){L('scan failed: '+e)}},t);
+const boot=()=>{const s=document.createElement('script');s.src='/player/'+V+'/castle-core.js';s.onerror=()=>L('engine not cached: run hal engine update');document.head.appendChild(s)};
+const fail=t=>{lg.hidden=false;lg.textContent=t};
+/*compat-begin*/
+// sqrt, cos and tan are newer than the web player: build them from ^, sin and / (angles in radians)
+const MATH=/"(is in screen|does not have tag|exists|days played|days since first play|days since last play|days played streak|play count|vibrate device|send player to last update card|current user id|current date|art frames|mirror permissions enabled|face feature|face feature size|sqrt|cos|tan|asin|acos|atan|sin|rad|abs|floor|round)"/;
+const UNARY=["sin","rad","abs","floor","round"]; // older editor builds saved their input as "value"; the engine reads "number"
+const ex=(expressionType,params)=>({expressionType,params});
+const shift=v=>ex('sin',{number:ex('+',{lhs:v,rhs:Math.PI/2})});
+// atan: halve the angle twice (|t| <= 0.415), then its series. asin and acos come from atan, with no divide by zero at 1
+const op=(t,l,r)=>ex(t,{lhs:l,rhs:r});
+const half=v=>op('/',v,op('+',1,op('^',op('+',1,op('*',v,v)),0.5)));
+const atan=v=>{const t=half(half(v));let p=-1/15;for(let n=13;n>0;n-=2)p=op('+',(n%4==1?1:-1)/n,op('*',op('*',t,t),p));return op('*',4,op('*',t,p))};
+const asin=v=>op('*',2,atan(op('/',v,op('+',1,op('^',op('-',1,op('*',v,v)),0.5)))));
+// play stats the web player lacks: counted by hal in this browser, fixed for the length of one page load
+let ST=null,statKey='hal-stats';
+const stats=()=>{if(ST)return ST;const d=new Date(),day=Math.floor((d.getTime()-d.getTimezoneOffset()*6e4)/864e5);let o=null;try{o=JSON.parse(localStorage.getItem(statKey))}catch(e){}
+const last=o?o.last:day;o=o||{first:day,last:day,days:1,streak:1,plays:0};if(day!==o.last){o.days++;o.streak=day-o.last===1?o.streak+1:1;o.last=day}o.plays++;try{localStorage.setItem(statKey,JSON.stringify(o))}catch(e){}
+return ST={'days played':o.days,'days played streak':o.streak,'days since first play':day-o.first,'days since last play':day-last,'play count':o.plays}};
+const MX={atan,asin,acos:v=>op('-',Math.PI/2,asin(v)),sqrt:v=>ex('^',{lhs:v,rhs:0.5}),cos:shift,tan:v=>ex('/',{lhs:ex('sin',{number:v}),rhs:shift(v)})};
+// The web player is older than the app and has no "exists" condition: it treats it as true. Say the same
+// thing with what it does have: "number of actors with tag X >= 1". Only the copy given to the engine changes.
+// "is in screen" asks where the deck is being played: the editor's live preview counts as editor, else feed (?screen= overrides)
+const screenNow=()=>(typeof q!=='undefined'&&q.get('screen'))||(typeof live!=='undefined'&&live?'editor':'feed');
+// rules the web core lacks. vibrate and the update card ride on "send player to card", which the core hands back to the page (CS.navigateToCardId)
+let UID=0,UPD='';
+// Castle's date: the player's own clock, or the server's when timezone is "Castle" (its offset is not known here, so UTC). Day 0 of "days since Castle epoch" is 2018-06-29
+const dateNow=(f,tz)=>{const d=new Date(),u=tz==='Castle',y=u?d.getUTCFullYear():d.getFullYear(),m=u?d.getUTCMonth():d.getMonth(),day=u?d.getUTCDate():d.getDate();
+return f==='year'?y:f==='month'?m+1:f==='day'?day:f==='timestamp'?Math.floor(d/1000):f==='days since Castle epoch'?Date.UTC(y,m,day)/864e5-17711:undefined};
+const extra=(o,c)=>{const p=o.params||{},x=o.expressionType,go=cardId=>({...o,name:'send player to card',params:compatWalk({...p,card:{cardId}},c)});
+if(o.name==='vibrate device')return go('hal:vibrate:'+(p.style||'medium'));
+if(o.name==='send player to last update card')return go('hal:update');
+if(o.name==='mirror permissions enabled')return{...o,name:'expression meets condition',params:compatWalk({...p,lhs:1,comparison:'equal',rhs:0},c)};
+if(x==='current user id')return UID;
+if(x==='face feature'||x==='face feature size')return 0;
+if(x==='art frames'&&c.frames&&(!p.actorRef||p.actorRef.kind==='self'))return c.frames;
+if(x==='current date')return dateNow(p.format,p.timezone)};
+const compatWalk=(o,c)=>{if(typeof o==='string'){if(!MATH.test(o))return o;const t=compatText(o,c);return t}if(!o||typeof o!=='object')return o;const nx=extra(o,c);if(nx!==undefined){c.n++;return nx}const fr=o.components&&o.components.Drawing2&&o.components.Drawing2.drawData;if(fr&&fr.layers&&fr.layers[0]){const was=c.frames;c.frames=fr.layers[0].frames.length;o.components=compatWalk(o.components,c);c.frames=was;return o}if(/^(days (played( streak)?|since (first|last) play)|play count)$/.test(o.expressionType)){c.n++;return stats()[o.expressionType]}if(MX.hasOwnProperty(o.expressionType)&&o.params&&(o.params.number??o.params.value)!==undefined){c.n++;return MX[o.expressionType](compatWalk(o.params.number??o.params.value,c))}if(UNARY.includes(o.expressionType)&&o.params&&o.params.number===undefined&&o.params.value!==undefined){c.n++;o={...o,params:{number:o.params.value}}}if(o.name==='is in screen'){c.n++;return{name:'expression meets condition',behaviorId:o.behaviorId,params:{lhs:(o.params&&o.params.screenType||'feed')===screenNow()?1:0,comparison:'equal',rhs:1}}}
+// no "does not have tag" either: ask "has tag" and swap the two branches
+if(o.name==='if'&&o.params&&o.params.condition&&o.params.condition.name==='does not have tag'){c.n++;const{then:t,else:e,condition:k,...rest}=o.params;o={...o,params:{...rest,condition:{...k,name:'has tag'},...(e&&{then:e}),...(t&&{else:t})}}}
+const a=o.name==='exists'&&o.params&&o.params.actor;if(a&&a.kind==='closest'&&a.tag){c.n++;return{name:'expression meets condition',behaviorId:o.behaviorId,params:{lhs:{expressionType:'number of actors',params:{tag:a.tag}},comparison:'greater or equal',rhs:1}}}for(const k in o)o[k]=compatWalk(o[k],c);return o};
+const compatText=(t,c)=>{if(window.HAL_NO_COMPAT||!MATH.test(t))return t;const own=!c;c=c||{n:0};let o;try{o=JSON.parse(t)}catch(e){return t}const n=c.n;o=compatWalk(o,c);if(c.n===n)return t;if(own)L('compat: translated '+c.n+' checks');return JSON.stringify(o)};
+const compatScene=s=>window.HAL_NO_COMPAT||!s?s:JSON.parse(compatText(JSON.stringify(s)));
+/*compat-end*/
+const BUZZ={light:20,medium:40,heavy:80};
+const goCard=i=>{if(i.startsWith('hal:vibrate:')){const ok=navigator.vibrate&&navigator.vibrate(BUZZ[i.slice(12)]||40);L('vibrate '+i.slice(12)+(ok?'':' (not allowed here)'));return}
+const id=i==='hal:update'?UPD:i;L('navigateToCardId '+i);if(!id)return L('no update card set: add "updateCardId" to deck.json');
+fetch('/api/play?id='+encodeURIComponent(id)).then(r=>r.json()).then(j=>{if(j.error||!j.scene)return L('card '+id+': '+(j.error||'no scene'));const s=compatScene(j.scene);CS.cardId=id;CS.nextCardSceneData=JSON.stringify(s)}).catch(e=>L('card '+id+' failed: '+e))};
+const start=j=>{UID=Number(j&&j.userId)||0;UPD=(j&&(q.get('update')||j.updateCardId))||'';if(!j||!j.scene)return fail('No scene to run.');statKey='hal-stats:'+(j.deckId||'');j.scene=compatScene(j.scene);CS.deckId=j.deckId||'';if(q.get('real')!=='0'){Object.assign(CS,{hasInitialDeck:true,isPlayableMultiplayer:false,featureFlags:'{}',cardId:j.cardId||'',cardCache:{},sessionId:''});L('real-client host props set')}const VS=+(new URLSearchParams(location.search).get('vs')||17);const shp=a=>(a||[]).map(o=>{o=Object.assign({},o);if(VS==1)o.type='number';if(VS==2)o.variableId=o.id;if(VS==3)o.lifetime='session';if(VS==4)delete o.lifetime;if(VS==5){o.type='number';o.variableId=o.id}if(VS>=6){const lf=['deck','global','session','deck'][VS-6]||'deck';o={variableId:o.id,name:o.name,initialValue:o.initialValue,lifetime:lf}}return o});const vs0=j.variables||[],kv=f=>{const o={};vs0.forEach(v=>{o[f(v)]=v.initialValue});return o},RAW=new URLSearchParams(location.search).get('vraw');L('variable shape vs='+VS+(RAW?' raw':''));VJ=RAW?RAW:JSON.stringify(VS==17?{variables:vs0,passes:[],cards:[{cardId:j.cardId||''}]}:VS==18?{variables:vs0.map(v=>({id:v.id,name:v.name,lifetime:v.lifetime,initialValue:v.initialValue})),passes:[],cards:[{cardId:j.cardId||''}]}:VS==9?{variables:shp(j.variables)}:VS==10?kv(v=>v.name):VS==11?kv(v=>v.id):VS==12?(o=>{vs0.forEach(v=>{o[v.name]={value:v.initialValue}});return o})({}):VS==13?vs0.map(v=>({name:v.name,value:v.initialValue})):VS==14?(o=>{vs0.forEach(v=>{o[v.id]={variableId:v.id,name:v.name,initialValue:v.initialValue,value:v.initialValue,lifetime:v.lifetime}});return o})({}):VS==15?{variables:kv(v=>v.name)}:VS==16?vs0.map(v=>({variableId:v.id,name:v.name,value:v.initialValue})):shp(j.variables));const LUA=q.get('lua'),inj=(sc,vs)=>{const o=JSON.parse(JSON.stringify(sc)),sn=o.snapshot,id='hal-lua-0000-0000-0000-000000000001';let code='print("HAL-LUA start")\nlocal function try(l,f) local ok,r=pcall(f) print("HAL-LUA "..l..": "..tostring(ok).." "..tostring(r)) end\n';if(LUA=='probe'){code+='try("get before",function() return castle.getVariable("variable1") end)\ntry("set 7",function() return castle.setVariable("variable1",7) end)\ntry("get after",function() return castle.getVariable("variable1") end)\n'}else{(vs||[]).forEach(v=>{code+='try('+JSON.stringify('set '+v.name)+',function() return castle.setVariable('+JSON.stringify(v.name)+','+JSON.stringify(v.initialValue)+') end)\n'})}
+sn.library[id]={entryId:id,entryType:'actorBlueprint',title:'hal script',titleEdited:true,actorBlueprint:{components:{Body:{x:0,y:0,angle:0,width:1,height:1,widthScale:0.01,heightScale:0.01,visible:false,relativeToCamera:false,layerName:'main',fixtures:[],editorBounds:{minX:-0.5,maxX:0.5,minY:-0.5,maxY:0.5},disabled:false},Script:{code:code}}}};sn.actors.push({actorId:String(sn.actors.length+1),parentEntryId:id,bp:{components:{}}});L('lua injected ('+LUA+'): '+code.length+' chars');return o};
+const SD=q.has('sd')?+q.get('sd'):-1,SJ=JSON.stringify(LUA?inj(j.scene,j.variables):j.scene);if(q.has('flow')){L('flow mode: only deckId '+CS.deckId+', no scene or variables handed over')}else{CS.variables=VJ;if(SD<0){CS.nextCardSceneData=SJ}else{L('scene delayed '+SD+'ms');setTimeout(()=>{CS.nextCardSceneData=SJ},SD)}}if(0)CS.nextCardSceneData=JSON.stringify(j.scene);L('engine '+V+', scene '+SJ.length+' bytes');L('variables passed: '+VJ.slice(0,500));boot()};
+fetch('/api/play'+(q.get('card')?'?id='+encodeURIComponent(q.get('card')):'')).then(r=>r.json()).then(j=>{
+ if(!live)return j.error?fail(j.error):start(j);
+ let done=false;const go=m=>{if(done)return;done=true;start({deckId:j.deckId,userId:j.userId,updateCardId:j.updateCardId,cardId:j.cardId,scene:m?m.scene:j.scene,variables:m?m.variables:j.variables})};
+ addEventListener('message',e=>{if(e.source===parent&&e.data&&e.data.hal=='scene')go(e.data)});
+ parent.postMessage({hal:'ready'},location.origin);setTimeout(()=>go(null),20000)}).catch(e=>fail('scene fetch failed: '+e));
+</script>

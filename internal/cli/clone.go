@@ -182,7 +182,7 @@ func Init(ref string, force bool) (int, error) {
 	if exists {
 		dir = target + ".new"
 	}
-	if err := cloneInto(dir, filepath.Base(target), id, title, capt, vis, d); err != nil {
+	if err := cloneInto(dir, "Cloning into '"+filepath.Join(wsDir, filepath.Base(target))+"'...", id, title, capt, vis, d); err != nil {
 		os.RemoveAll(dir) // don't leave a half-cloned deck behind
 		return 128, err
 	}
@@ -242,7 +242,7 @@ func cloneInto(dir, shown, id, title, capt, vis string, d deckMap) error {
 		deck["initialCardId"] = ini
 	}
 	sd := map[string]any{"title": title, "caption": capt, "visibility": vis}
-	core.Info("Cloning into '" + filepath.Join(wsDir, shown) + "'...")
+	core.Info(shown)
 	// deck variables live on the deck itself, not in any scene
 	if raw, err := castle.FetchRemoteVars(id); err == nil {
 		vars := []any{}

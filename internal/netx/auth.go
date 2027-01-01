@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"hal/internal/core"
+	"hal/internal/loader"
 )
 
 // Me returns the username of the saved login, if it still works.
@@ -37,6 +38,7 @@ func Login() error {
 	if core.Token() != "" {
 		if u, ok := Me(); ok {
 			core.Say("Already logged in as " + u + ".")
+			setupLoader()
 			return nil
 		}
 		core.Warning("saved token expired, logging in again")
@@ -71,7 +73,23 @@ func Login() error {
 		}
 		_ = core.SetConfigKey("username", p.U.Username)
 		core.Say("Logged in as " + p.U.Username + ".")
+		setupLoader()
 		return nil
 	}
 	return errors.New("Authentication failed: login timed out")
+}
+
+// setupLoader sets up the Hercules loader. The first time, it also says what the loader is.
+func setupLoader() {
+	first := !loader.Ready()
+	if first {
+		core.Say(loader.Intro)
+	}
+	if err := loader.Setup(os.Stdout); err != nil {
+		core.Warning("loader setup failed: " + err.Error() + " (Play will try again)")
+		return
+	}
+	if first {
+		core.Say("Loader ready.")
+	}
 }

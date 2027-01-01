@@ -107,6 +107,8 @@ func Cauldron(a []string) (int, error) {
 			}
 		}
 		return 0, nil
+	case len(a) == 1:
+		return CauldronCheck(a[0])
 	case len(a) == 2:
 		if err := cauldronPublish(a[0], a[1]); err != nil {
 			core.Error(err.Error())
@@ -114,7 +116,7 @@ func Cauldron(a []string) (int, error) {
 		}
 		return 0, nil
 	}
-	core.Usage("hal cauldron (kits | muts)\n   or: hal cauldron <deckId> <project dir>")
+	core.Usage("hal cauldron (kits | muts)\n   or: hal cauldron <deck>\n   or: hal cauldron <deckId> <project dir>")
 	return 129, nil
 }
 

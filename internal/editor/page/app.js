@@ -35,9 +35,26 @@ $('#dup').onclick=()=>{const n=structuredClone(A()[sel]);n.actorId=nextId();own(
 $('#del').onclick=()=>{A().splice(sel,1);sel=-1;commit();all()};
 $('#front').onclick=()=>{A().push(...A().splice(sel,1));sel=A().length-1;commit();all()};
 $('#back').onclick=()=>{A().unshift(...A().splice(sel,1));sel=0;commit();all()};
-const tst={open(){$('#tfr').src='/engine/play?live=1';$('#tst').hidden=false},close(){$('#tst').hidden=true;$('#tfr').src='about:blank'}};
-$('#play').onclick=()=>{};$('#tstx').onclick=()=>tst.close();
-addEventListener('message',e=>{const f=$('#tfr');if(e.origin===location.origin&&e.source===f.contentWindow&&e.data&&e.data.hal=='ready'){const w=e.source,go=sc=>w.postMessage({hal:'scene',scene:sc,variables:noVars?[]:G,cardId},location.origin);fetch('/api/hph-play',{method:'POST',headers:{'X-Hal-Editor':'1'},body:JSON.stringify(S)}).then(r=>r.ok?r.json():S).then(go,()=>go(S))}});
+const tst={close(){$('#tst').hidden=true;$('#tfr').src='about:blank'}};
+// Play runs the deck in the current loader. Long-press it (touch) for a menu of the loaders you have.
+const lpPlay=$('#play');let lpT=0,lpOn=false,liveBody=null;
+lpPlay.onpointerdown=e=>{if(e.pointerType=='mouse')return;lpOn=false;clearTimeout(lpT);lpT=setTimeout(()=>{lpOn=true;loaderMenu()},500)};
+for(const k of['pointerup','pointercancel','pointerleave'])lpPlay.addEventListener(k,()=>clearTimeout(lpT));
+lpPlay.oncontextmenu=e=>e.preventDefault();
+lpPlay.onclick=async()=>{if(lpOn){lpOn=false;return}if(!cardId)return say('Open a card first.');try{liveBody={scene:S,variables:noVars?[]:G,cardId};const r=await fetch('/api/loader',{method:'POST',headers:{'Content-Type':'application/json','X-Hal-Editor':'1'},body:JSON.stringify(liveBody)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'could not send the deck');$('#tfr').src='/loader/?t='+Date.now();$('#tst').hidden=false}catch(e){say(e.message)}};
+// the player asks for its scene once it is up; hand it the deck posted above
+addEventListener('message',e=>{if(liveBody&&e.source===$('#tfr').contentWindow&&e.data&&e.data.hal=='ready')e.source.postMessage({hal:'scene',scene:liveBody.scene,variables:liveBody.variables},location.origin)});
+async function loaderMenu(){
+ const r=await fetch('/api/loaders',{headers:{'X-Hal-Editor':'1'}}).then(x=>x.json()).catch(()=>null);
+ if(!r)return say('Could not list the loaders.');
+ const disk='<svg viewBox="0 0 96 96" aria-hidden="true"><rect x="14" y="8" width="68" height="80" rx="10" fill="#d6d8dc"/><rect x="14" y="66" width="68" height="22" rx="8" fill="#a9adb4"/><circle cx="48" cy="38" r="22" fill="#eef0f2" stroke="#9a9ea6" stroke-width="2"/><circle cx="48" cy="38" r="5" fill="#9a9ea6"/><circle cx="68" cy="77" r="3" fill="#5b5f66"/></svg>';
+ const items=(r.loaders||[]).map(l=>`<button data-id="${l.id}" class="${l.current?'on':''}">${disk}<span>${esc(l.name[0].toUpperCase()+l.name.slice(1))}</span><i>${l.current?'↑':''}</i></button>`).join('');
+ const p=document.createElement('div');p.id='lpk';
+ p.innerHTML=items?'<div class="lpr">'+items+'</div>':'<p>No loader is set up yet. Run <b>hal loader 1</b> or <b>hal loader 2</b> in the terminal.</p>';
+ document.body.appendChild(p);
+ p.onclick=async e=>{const b=e.target.closest('button[data-id]');p.remove();if(!b)return;try{const x=await fetch('/api/loaders/use',{method:'POST',headers:{'Content-Type':'application/json','X-Hal-Editor':'1'},body:JSON.stringify({id:Number(b.dataset.id)})});const j=await x.json().catch(()=>({}));if(!x.ok)throw new Error(j.error||'could not switch');say('Loader: '+j.name)}catch(err){say(err.message)}};
+}
+$('#tstx').onclick=()=>tst.close();
 $('#gear').onclick=()=>open_('tools','deck');$('#undo').onclick=()=>step(-1);$('#redo').onclick=()=>step(1);
 const sh=$('#sheet');
 sh.onclick=e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset,c=L()[cur]?.actorBlueprint.components;

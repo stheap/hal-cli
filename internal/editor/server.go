@@ -182,6 +182,39 @@ func handler(port int) http.Handler {
 			}
 			status, out := apiCard(r.URL.Query().Get("id"), raw)
 			reply(w, status, out)
+		case path == "/api/loader" && post && ours:
+			raw, err := body()
+			if err != nil {
+				reply(w, 400, obj{"error": "bad request"})
+				return
+			}
+			postLive(w, raw)
+		case path == "/api/rec" && post && ours:
+			saveRec(w, r)
+		case path == "/api/play" && get:
+			apiPlay(w, r)
+		case path == "/api/xl-gql" && post && ours:
+			raw, err := body()
+			if err != nil {
+				reply(w, 400, obj{"error": "bad request"})
+				return
+			}
+			xlGQL(w, raw)
+		case path == "/api/xl-log" && post && ours:
+			text(w, 200, "text/plain", []byte("ok\n"))
+		case path == "/api/loaders" && get:
+			listLoaders(w)
+		case path == "/api/loaders/use" && post && ours:
+			raw, err := body()
+			if err != nil {
+				reply(w, 400, obj{"error": "bad request"})
+				return
+			}
+			useLoader(w, raw)
+		case strings.HasPrefix(path, "/player/") && get:
+			servePlayer(w, path)
+		case strings.HasPrefix(path, "/loader/") && get:
+			serveLoader(w, path)
 		default:
 			text(w, 404, "text/plain", []byte("not found\n"))
 		}

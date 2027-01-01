@@ -1,0 +1,333 @@
+<!doctype html><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no">
+<style>body{margin:0;background:#222;text-align:center}canvas{width:100%;max-height:100vh;aspect-ratio:5/7;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+button{position:fixed;bottom:8px;left:8px}#bar{position:fixed;bottom:8px;left:8px;display:flex;gap:8px}#bar button{position:static}</style><canvas width=600 height=840></canvas><button>Restart</button>
+<link rel=preload href=vmhercules.js as=script><link rel=preload href=vmhercules.wasm as=fetch crossorigin><link rel=preload href=deck.json as=fetch crossorigin>
+<script>
+const c=document.querySelector('canvas');let g=document.createElement('canvas').getContext('2d');let art={},taps=[];
+const rgb=a=>`rgba(${a[0]*255},${a[1]*255},${a[2]*255},${a[3]??1})`;
+document.querySelector('button').onclick=async()=>{if(ready){get('/restart');prev=cur=null;frame()}};
+const at=e=>{const r=c.getBoundingClientRect(),k=Math.min(r.width/10,r.height/14);
+ return[(e.clientX-r.left-r.width/2)/k,(e.clientY-r.top-r.height/2)/k]};
+let accel=null,snap=false,from=null,finger=null,drag=[0,0],cam=[0,0],zoom=1,turn=0;
+const spin=(x,y)=>[x*Math.cos(turn)-y*Math.sin(turn),x*Math.sin(turn)+y*Math.cos(turn)];
+const world=p=>{const[x,y]=spin(p[0]/zoom,p[1]/zoom);return[x+cam[0],y+cam[1]]};
+// Text boxes stack up from the bottom; touching one closes it instead of reaching the game.
+const heights=new Map();let areas=[],shut=null,active=null;const held=new Map(),blocked=new Set();
+function boxes(list=[]){const u=c.width/10;
+ // Measured from a Castle screenshot: 9.2 wide, 0.97 high for one line, text on the left.
+ // As in Castle: newest at the bottom. areas stays in list order, so a tap closes the right box.
+ let bottom=6.42;areas=list.slice().reverse().map(b=>{const t={font:'DMSans-Medium',size:.58,box:[-4.2,0,8.4],color:b.color,text:b.text,align:'left'};
+  const hk=b.text+'|'+!!face(t.font);let high=heights.get(hk);if(high===undefined){if(heights.size>200)heights.clear();heights.set(hk,high=write(t,true)*t.size+.39)}const top=bottom-high;bottom=top-.2;
+  const r=raster(['box',u,b.back,b.color,b.text,!!face(t.font)].join('|'),-4.6,0,9.2,high,u,()=>{g.fillStyle=b.back;g.beginPath();g.roundRect(-4.6,0,9.2,high,.09);g.fill();t.box[1]=.195;write(t)});
+  quad(r.img,u,0,0,u,c.width/2,c.height/2,r.x,top,r.w,r.h,1);return[top,top+high]}).reverse()}
+// Castle's convention is Android's with x flipped; iOS reports both axes the other way round.
+const ios=/iP(hone|ad|od)/.test(navigator.userAgent)?-1:1;
+function motion(e){const a=e.accelerationIncludingGravity;if(a&&a.x!==null)accel=[-a.x*ios,a.y*ios]}
+let asked=false;
+function sensor(){if(asked)return;asked=true;const D=window.DeviceMotionEvent;if(!D)return;
+ const on=()=>addEventListener('devicemotion',motion);if(D.requestPermission)D.requestPermission().then(r=>{if(r==='granted')on()}).catch(e=>console.log(e));else on()}
+if(!(window.DeviceMotionEvent&&DeviceMotionEvent.requestPermission))sensor();
+// Stricter touch, only with #touchc in the address: a finger must really be down, inside the window.
+const strict=()=>location.hash==='#touchc',inside=e=>{const r=c.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom};
+function release(){if(!strict())return;held.clear();from=finger=null;drag=[0,0]}
+addEventListener('pagehide',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+for(const t of['touchend','touchcancel'])addEventListener(t,e=>{if(!e.touches.length)release()},{capture:true,passive:true});
+c.onpointerdown=e=>{if(strict()&&!inside(e))return;const p=at(e),hit=areas.findIndex(([t,e])=>Math.abs(p[0])<4.6&&p[1]>=t&&p[1]<e);if(hit>=0){shut=hit;return}c.setPointerCapture(e.pointerId);held.delete(e.pointerId);held.set(e.pointerId,at(e));active=e.pointerId;from=at(e);finger=from;drag=[0,0];taps.push([...world(from),e.pointerId])};
+c.onpointermove=e=>{if(!held.has(e.pointerId))return;
+ if(strict()&&e.buttons===0){lift(e.pointerId);return}
+ // A finger dragged out of the deck window no longer touches anything.
+ const r=c.getBoundingClientRect();if(e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom){lift(e.pointerId);return}
+ held.set(e.pointerId,at(e));if(e.pointerId!==active)return;const p=at(e);finger=p;let x=p[0]-from[0],y=p[1]-from[1],l=Math.hypot(x,y);
+ if(l>1.5){x*=1.5/l;y*=1.5/l;from=[p[0]-x,p[1]-y]}drag=[x,y]};
+// The engine takes one finger: the newest one, falling back to another still down.
+function lift(id){if(!held.delete(id)||id!==active)return;const next=[...held].pop();drag=[0,0];if(next){active=next[0];from=finger=next[1]}else from=finger=null}
+c.onpointerup=c.onpointercancel=c.onlostpointercapture=e=>lift(e.pointerId);
+addEventListener('blur',()=>{held.clear();from=finger=null});
+// Long presses must not buzz, select or open menus.
+addEventListener('contextmenu',e=>e.preventDefault());c.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
+c.addEventListener('pointerup',()=>{sensor();blocked.forEach(start);blocked.clear()});
+// As in Castle, a bent line is a circular arc through the bend point, which is kept within half the chord of the middle.
+function arc(x1,y1,x2,y2,x,y){const mx=(x1+x2)/2,my=(y1+y2)/2,h=Math.hypot(x2-x1,y2-y1)/2,far=Math.hypot(x-mx,y-my);
+ if(far>h){x=mx+(x-mx)*h/far;y=my+(y-my)*h/far}
+ const ax=x1-x,ay=y1-y,bx=x2-x,by=y2-y,d=2*(ax*by-ay*bx);
+ if(Math.abs(d)<1e-6){g.lineTo(x2,y2);return}
+ const aa=ax*ax+ay*ay,bb=bx*bx+by*by,cx=x+(by*aa-ay*bb)/d,cy=y+(ax*bb-bx*aa)/d;
+ const ang=(u,v)=>Math.atan2(v-cy,u-cx),turn=v=>(v+2*Math.PI)%(2*Math.PI),from=ang(x1,y1),to=ang(x2,y2);
+ g.arc(cx,cy,Math.hypot(x1-cx,y1-cy),from,to,turn(ang(x,y)-from)>turn(to-from))}
+function curve(p){const[x1,y1,x2,y2]=p.p;g.moveTo(x1,y1);
+ if(p.bp)arc(x1,y1,x2,y2,p.bp.x,p.bp.y);
+ else if(p.s==2||p.s==3){const first=p.s==2?y1<y2:y1>y2,cx=first?x2:x1,cy=first?y1:y2,k=.5523;
+  g.bezierCurveTo(x1+(cx-x1)*k,y1+(cy-y1)*k,x2+(cx-x2)*k,y2+(cy-y2)*k,x2,y2)}
+ else g.lineTo(x2,y2)}
+function paint(layers,ppu){g.lineWidth=.25;g.lineCap='round';
+ for(const l of layers){const b=l.b;
+  if(l.img&&l.img.complete&&l.img.width)g.drawImage(l.img,b.minX/ppu,b.minY/ppu,(b.maxX-b.minX)/ppu,(b.maxY-b.minY)/ppu);
+  for(const p of l.paths){g.strokeStyle=rgb(p.c);g.beginPath();curve(p);g.stroke()}}}
+// Each drawing frame is rendered once per size step, then copied, instead of being stroked again every frame.
+const sprites=new Map(),full=new Map();let spritePixels=0,warm=null;
+function sprite(art,i,layers,ppu,scale){if(!(scale>0))return null;const lvl=Math.ceil(Math.log2(scale)*2),q=2**(lvl/2),key=(art*4096+i)*256+lvl+128;let t=sprites.get(key);if(t!==undefined)return t;
+ if(warm){if(warm.made&&performance.now()>warm.end){warm.left.add(key);return null}warm.made++}
+ let x0=1/0,y0=1/0,x1=-1/0,y1=-1/0;const add=(x,y,r=0)=>{x0=Math.min(x0,x-r);y0=Math.min(y0,y-r);x1=Math.max(x1,x+r);y1=Math.max(y1,y+r)};
+ for(const l of layers){if(l.img){if(!l.img.complete)return null;add(l.b.minX/ppu,l.b.minY/ppu);add(l.b.maxX/ppu,l.b.maxY/ppu)}
+  for(const p of l.paths){const[a,b,c,d]=p.p;add(a,b);add(c,d);if(p.bp)add((a+c)/2,(b+d)/2,Math.hypot(c-a,d-b)/2)}}
+ x0-=.15;y0-=.15;const r=Math.min(q,1023/Math.max(x1+.15-x0,y1+.15-y0)),w=Math.ceil((x1+.15-x0)*r),h=Math.ceil((y1+.15-y0)*r);
+ if(!(w>0&&h>0)){sprites.set(key,null);return null}
+ // Past the 1023px cap every size step gives the same picture, so it is rendered only once.
+ const capped=r<q,same=capped&&full.get(art*4096+i);if(same){sprites.set(key,same);return same}
+ const img=document.createElement('canvas');img.width=w;img.height=h;const main=g;g=img.getContext('2d');
+ g.imageSmoothingEnabled=false;g.setTransform(r,0,0,r,-x0*r,-y0*r);paint(layers,ppu);g=main;
+ if((spritePixels+=w*h)>64e6){sprites.forEach(t=>t&&drop(t.img));sprites.clear();full.clear();spritePixels=w*h}
+ t={img,x:x0,y:y0,w:w/r,h:h/r};sprites.set(key,t);if(capped)full.set(art*4096+i,t);return t}
+function load(d){return{size:d.size||1,ppu:d.ppu,frames:(d.frames||[]).map(f=>f.map(l=>{let img=null;if(l.fill){img=new Image();img.src='data:image/png;base64,'+l.fill.png}return{paths:Array.isArray(l.paths)?l.paths:[],img,b:l.fill&&l.fill.b}}))}}
+// The engine runs on this thread at 60 Hz; drawing blends the last two steps.
+let prev=null,cur=null,ready=false;
+const fonts={};
+function face(n){if(!(n in fonts)){fonts[n]=null;new FontFace('c-'+n,`url(fonts/${n}.ttf)`).load().then(f=>{document.fonts.add(f);g.font=`100px 'c-${n}'`;const m=g.measureText('Mg');
+ fonts[n]={up:m.fontBoundingBoxAscent/100,down:m.fontBoundingBoxDescent/100}}).catch(e=>console.log(e))}return fonts[n]}
+// size is the line height in scene units; box is [left, top, width].
+function write(a,dry){const f=face(a.font),h=f?f.up+f.down:1.2,px=a.size/h*100,[x,y,w]=a.box;
+ g.save();g.scale(.01,.01);g.fillStyle=a.color;g.font=`${px}px ${f?`'c-${a.font}',`:''}sans-serif`;g.textBaseline='alphabetic';g.textAlign=a.align;
+ const lines=[];for(const para of a.text.split('\n')){let line='';for(const word of para.split(' ')){const next=line?line+' '+word:word;
+  if(line&&g.measureText(next).width>w*100){lines.push(line);line=word}else line=next}lines.push(line)}
+ const at=a.align=='left'?x:a.align=='right'?x+w:x+w/2;
+ if(!dry)lines.forEach((l,i)=>g.fillText(l,at*100,(y+i*a.size+a.size*(f?f.up/h:.8))*100));g.restore();return lines.length}
+// Browsers allow audio only after the first touch.
+const playing=new Set();
+// One mixer on the audio thread. Each sound is decoded once and its samples handed over; playing it is one small message.
+const MIXER=`registerProcessor('mixer',class extends AudioWorkletProcessor{
+ constructor(){super();this.bank=new Map();this.voices=[];this.port.onmessage=({data:m})=>{
+  if(m.data)this.bank.set(m.id,m);else if(m.stop)this.voices.length=0;else{const b=this.bank.get(m.id);if(b){if(this.voices.length>=32)this.voices.shift();this.voices.push({b,at:0,step:m.rate*b.hz/sampleRate,volume:m.volume})}}}}
+ process(_,[out]){const v=this.voices;for(let j=v.length-1;j>=0;j--){const s=v[j],d=s.b.data,len=d[0].length;let at=s.at;
+   for(let i=0;i<out[0].length&&at<len;i++,at+=s.step){const n=at|0,k=at-n;for(let c=0;c<out.length;c++){const x=d[c%d.length],a=x[n];out[c][i]+=(a+((n+1<len?x[n+1]:0)-a)*k)*s.volume}}
+   s.at=at;if(at>=len)v.splice(j,1)}return true}})`;
+let actx=null,mixer=null;const banked=new Map();
+const ready_=(async()=>{try{actx=new AudioContext({latencyHint:'interactive'});if(!actx.audioWorklet)return;
+ await actx.audioWorklet.addModule(URL.createObjectURL(new Blob([MIXER],{type:'text/javascript'})));
+ mixer=new AudioWorkletNode(actx,'mixer',{numberOfInputs:0,outputChannelCount:[2]});mixer.connect(actx.destination)}catch(e){console.log('no audio thread',e)}})();
+for(const t of['pointerdown','pointerup','keydown'])addEventListener(t,()=>{if(actx&&actx.state==='suspended')actx.resume()},true);
+// Music streams: only its header is read to learn the length, then the element buffers while it downloads.
+const streams=new Map();
+function isLong(url){return new Promise(r=>{const a=new Audio();a.preload='auto';a.onloadedmetadata=()=>{const long=a.duration>4;if(long){a.preservesPitch=false;streams.set(url,a)}else a.removeAttribute('src');r(long)};a.onerror=()=>r(false);a.src=url})}
+// Sends a sound's samples to the mixer, once per address. Resolves to false if it cannot be decoded.
+function bank(url){let b=banked.get(url);if(!b){b={ok:false};banked.set(url,b);b.done=(async()=>{await ready_;if(!mixer||(!/^\/(sfxr|synth)\?/.test(url)&&await isLong(url)))return false;
+  const bytes=/^\/(sfxr|synth)\?/.test(url)?get(url).buffer:await(await fetch(sounds.get(url)||url,{signal:AbortSignal.timeout(30000)})).arrayBuffer();
+  const a=await actx.decodeAudioData(bytes);if(a.duration>4)return false;const data=Array.from({length:Math.min(2,a.numberOfChannels)},(_,c)=>a.getChannelData(c).slice());
+  mixer.port.postMessage({id:url,hz:a.sampleRate,data},data.map(x=>x.buffer));return b.ok=true})().catch(e=>{console.log('sound not decoded',url,e.name);banked.delete(url);return false})}return b}
+function play(n){heard++;if(!n.url.startsWith('https://audio.castle.xyz/')&&!/^\/(sfxr|synth)\?/.test(n.url))return;
+ const rate=Math.min(4,Math.max(.25,n.rate)),volume=Math.min(1,Math.max(0,n.volume)),b=bank(n.url),send=()=>mixer.port.postMessage({id:n.url,rate,volume});
+ if(b.ok&&!(location.hash==='#oldsfx'&&/^\/(sfxr|synth)\?/.test(n.url)))send();else element(n)}
+// Plain audio element, only for what the mixer cannot take.
+// Music events, shown under #perf.
+const music=[];function mlog(a,what){if(!a.src.includes('audio.castle.xyz'))return;music.push(`${((cur?cur.t:0)/1000).toFixed(1)}s ${a.src.slice(-14)} ${what}`);if(music.length>8)music.shift()}
+function element(n){const a=streams.get(n.url)||new Audio(source(n.url));streams.delete(n.url);a.preservesPitch=false;
+ a.playbackRate=Math.min(4,Math.max(.25,n.rate));a.volume=Math.min(1,Math.max(0,n.volume));playing.add(a);mlog(a,'sent');a.onplaying=()=>mlog(a,'playing');a.onpause=()=>mlog(a,'paused at '+a.currentTime.toFixed(1));a.onstalled=()=>mlog(a,'stalled');a.onended=()=>{mlog(a,'ended');playing.delete(a)};start(a);if(n.url.startsWith('https://'))watch(a,n)}
+// A long sound that has not moved after 1.5 s is stuck in the browser's media player, which only another
+// new element would wake. Such a sound goes out through the audio thread's context instead.
+function watch(a,n){const sent=performance.now();setTimeout(async()=>{
+ if(!playing.has(a)||blocked.has(a)||a.currentTime>0||document.visibilityState!=='visible'||!actx||actx.state!=='running')return;
+ const s={off:false,node:null,pause(){this.off=true;if(this.node)this.node.stop()}};
+ playing.delete(a);a.pause();a.removeAttribute('src');playing.add(s);music.push('stuck, using fallback '+n.url.slice(-14));
+ try{const b=await actx.decodeAudioData(await(await fetch(n.url)).arrayBuffer());const rate=Math.min(4,Math.max(.25,n.rate)),at=(performance.now()-sent)/1000*rate;
+  if(s.off||at>=b.duration){playing.delete(s);return}
+  const src=actx.createBufferSource(),g=actx.createGain();src.buffer=b;src.playbackRate.value=rate;g.gain.value=Math.min(1,Math.max(0,n.volume));src.connect(g).connect(actx.destination);src.onended=()=>playing.delete(s);src.start(0,at);s.node=src}
+ catch(e){console.log('fallback failed',e.name);playing.delete(s)}},1500)}
+// Sounds refused before the first touch start on that touch instead of being lost.
+function start(a){a.play().catch(e=>{mlog(a,'refused '+e.name);if(e.name==='NotAllowedError')blocked.add(a);else console.log(e)})}
+
+// WebGL: everything on screen is a textured quad. Drawings and text are rasterised once on a 2D canvas.
+const gl=c.getContext('webgl',{alpha:false,antialias:false,depth:false,stencil:false,powerPreference:'high-performance'});const textures=new Map(),runs=[];let calls=0;let count=0,uploads=0;
+// One quad is four 16-byte vertices: position (2 floats), texture coordinate (2 shorts), opacity (1 byte).
+const MAX=16384;let cap=1024,vf,vs,vb;
+function room(n){const old=vb;vb=new Uint8ClampedArray(n*64);vf=new Float32Array(vb.buffer);vs=new Uint16Array(vb.buffer);if(old)vb.set(old);cap=n}
+room(cap);
+function setup(){setup.fresh=true;const p=gl.createProgram();for(const[type,src]of[[gl.VERTEX_SHADER,'attribute vec2 a;attribute vec2 t;attribute float o;uniform vec2 size;varying vec2 v;varying float f;void main(){v=t;f=o;gl_Position=vec4(a.x/size.x*2.-1.,1.-a.y/size.y*2.,0,1);}'],
+  [gl.FRAGMENT_SHADER,'precision mediump float;uniform sampler2D s;varying vec2 v;varying float f;void main(){gl_FragColor=texture2D(s,v)*f;}']]){const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);gl.attachShader(p,sh)}
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))console.error(gl.getProgramInfoLog(p));gl.useProgram(p);setup.size=gl.getUniformLocation(p,'size');
+ gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+ for(const[n,len,type,norm,off]of[['a',2,gl.FLOAT,false,0],['t',2,gl.UNSIGNED_SHORT,true,8],['o',1,gl.UNSIGNED_BYTE,true,12]]){const at=gl.getAttribLocation(p,n);gl.enableVertexAttribArray(at);gl.vertexAttribPointer(at,len,type,norm,16,off)}
+ const ix=new Uint16Array(MAX*6);for(let q=0;q<MAX;q++)ix.set([q*4,q*4+1,q*4+2,q*4+2,q*4+1,q*4+3],q*6);
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,ix,gl.STATIC_DRAW);
+ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true)}
+setup();c.addEventListener('webglcontextlost',e=>e.preventDefault());c.addEventListener('webglcontextrestored',()=>{forget();setup()});
+// Quads are collected, uploaded once per frame, then drawn in runs that share a texture.
+function flush(){gl.bufferData(gl.ARRAY_BUFFER,vb.subarray(0,count*64),gl.STREAM_DRAW);
+ calls=runs.length;for(const r of runs){gl.bindTexture(gl.TEXTURE_2D,r.t);gl.drawElements(gl.TRIANGLES,r.n,gl.UNSIGNED_SHORT,r.at*2)}runs.length=count=0}
+// Small images share 2048px atlas pages, so most of a frame is one draw call. Large ones get their own texture.
+const SIZE=2048,pages=[],own=[];let shelfX=0,shelfY=0,shelfH=0;
+function blank(w,h){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);return t}
+function texture(img){let e=textures.get(img);if(e)return e;uploads++;const w=img.width,h=img.height;
+ if(w>1024||h>1024){const t=blank(w,h);own.push(t);e={t,u:0,v:0,du:1,dv:1}}else{
+  if(shelfX+w+2>SIZE){shelfX=0;shelfY+=shelfH;shelfH=0}
+  if(!pages.length||shelfY+h+2>SIZE){pages.push(blank(SIZE,SIZE));shelfX=shelfY=shelfH=0}
+  e={t:pages[pages.length-1],u:(shelfX+1)/SIZE,v:(shelfY+1)/SIZE,du:w/SIZE,dv:h/SIZE};shelfX+=w+2;shelfH=Math.max(shelfH,h+2)}
+ gl.bindTexture(gl.TEXTURE_2D,e.t);gl.texSubImage2D(gl.TEXTURE_2D,0,e.u*SIZE,e.v*SIZE,gl.RGBA,gl.UNSIGNED_BYTE,img);textures.set(img,e);return e}
+function forget(){textures.clear();pages.length=own.length=runs.length=count=0;shelfX=shelfY=shelfH=0}
+// Space is only reclaimed all at once, between frames; live images upload again as they are drawn.
+function trim(){if(pages.length>16||own.length>128){for(const t of[...pages,...own])gl.deleteTexture(t);forget()}}
+function drop(img){textures.delete(img)}
+function quad(img,ma,mb,mc,md,me,mf,x,y,w,h,o){
+ const ax=ma*x+mc*y+me,ay=mb*x+md*y+mf,wx=ma*w,wy=mb*w,hx=mc*h,hy=md*h;
+ // Skip anything entirely off screen.
+ if(ax+Math.max(0,wx)+Math.max(0,hx)<0||ax+Math.min(0,wx)+Math.min(0,hx)>c.width||ay+Math.max(0,wy)+Math.max(0,hy)<0||ay+Math.min(0,wy)+Math.min(0,hy)>c.height)return;
+ if(count===MAX)flush();if(count===cap)room(cap*2);
+ const e=texture(img),last=runs[runs.length-1];if(last&&last.t===e.t)last.n+=6;else runs.push({t:e.t,at:count*6,n:6});
+ const bx=ax+wx,by=ay+wy,cx=ax+hx,cy=ay+hy,u=e.u*65535+.5,v=e.v*65535+.5,U=(e.u+e.du)*65535+.5,V=(e.v+e.dv)*65535+.5,f=count*16,t=count*32,b=count*64,z=o*255;
+ vf[f]=ax;vf[f+1]=ay;vs[t+4]=u;vs[t+5]=v;vb[b+12]=z;
+ vf[f+4]=bx;vf[f+5]=by;vs[t+12]=U;vs[t+13]=v;vb[b+28]=z;
+ vf[f+8]=cx;vf[f+9]=cy;vs[t+20]=u;vs[t+21]=V;vb[b+44]=z;
+ vf[f+12]=bx+hx;vf[f+13]=by+hy;vs[t+28]=U;vs[t+29]=V;vb[b+60]=z;count++}
+// Cached 2D rendering of a rectangle given in scene units.
+const rasters=new Map();
+function raster(key,x,y,w,h,scale,draw){let r=rasters.get(key);if(r)return r;
+ if(rasters.size>200){rasters.forEach(r=>drop(r.img));rasters.clear()}
+ const k=Math.min(scale,2048/Math.max(w,h)),img=document.createElement('canvas');img.width=Math.max(1,Math.ceil(w*k));img.height=Math.max(1,Math.ceil(h*k));
+ const main=g;g=img.getContext('2d');g.setTransform(k,0,0,k,-x*k,-y*k);draw();g=main;r={img,x,y,w:img.width/k,h:img.height/k};rasters.set(key,r);return r}
+function label(a,scale){if(scale>0)scale=2**(Math.ceil(Math.log2(scale)*4)/4);
+ const key=['text',scale,a.font,!!face(a.font),a.size,a.color,a.align,a.box.join(),a.text].join('|'),hit=rasters.get(key);if(hit)return hit;
+ const lines=write(a,true),[x,y,w]=a.box,p=a.size;return raster(key,x-p,y-p*.5,w+p*2,(lines+1)*p,scale,()=>write(a))}
+// The engine is called directly: no worker, no messages.
+function get(url){const p=Module.ccall('h_get','number',['string'],[url]),n=Module.ccall('h_len','number',[],[]);return Module.HEAPU8.slice(p,p+n)}
+const sounds=new Map();
+function source(url){if(!/^\/(sfxr|synth)\?/.test(url))return sounds.get(url)||url;let u=sounds.get(url);if(!u){u=URL.createObjectURL(new Blob([get(url)],{type:'audio/wav'}));sounds.set(url,u)}return u}
+const utf8=new TextDecoder();
+function decode(b){const n=new Uint32Array(b,0,1)[0],s=JSON.parse(utf8.decode(new Uint8Array(b,4,n))),v=new Float32Array(b,4+n),list=s.actors=new Array(v.length/9);
+ for(let r=0,k=0;r<list.length;r++,k+=9){const a=list[r]={i:v[k],u:v[k+1],x:v[k+2],y:v[k+3],angle:v[k+4],sx:v[k+5],sy:v[k+6],f:v[k+7],o:v[k+8]},more=s.extra[r];if(more)Object.assign(a,more)}
+ return s}
+// Add #perf to the address to see where browser time goes.
+const hud=document.createElement('pre');hud.style.cssText='position:fixed;top:40px;left:8px;margin:0;padding:4px;background:#000c;color:#0f0;font:10px monospace;text-align:left;pointer-events:none';document.body.appendChild(hud);
+const perf={draw:0,frames:0,since:performance.now(),tick:null},total={step:0,build:0,n:0};let part='',shot=false;
+function report(){const now=performance.now(),sec=(now-perf.since)/1000,t=cur?cur.t:0;hud.hidden=location.hash!=='#perf';
+ if(!hud.hidden&&perf.tick!==null)hud.textContent=`fps ${(perf.frames/sec).toFixed(0)}\ndraw ${(perf.draw/(perf.frames||1)).toFixed(1)} ms\ngame speed ${((t-perf.tick)/sec/10).toFixed(0)}%\nstep ${(total.step/(total.n||1)).toFixed(1)} ms\nbuild ${(total.build/(total.n||1)).toFixed(1)} ms\n${part.split(' | ').join('\n')}\nres ${res.toFixed(1)}\nactors ${cur?cur.actors.length:0}\nuploads ${uploads}\nsprites ${sprites.size} ${(spritePixels/1e6).toFixed(1)}MP\nrasters ${rasters.size} pages ${pages.length} own ${own.length}\ndraw calls ${calls}\n${music.join('\n')}\n${slow.join('\n')}`;
+ uploads=0;Object.assign(perf,{draw:0,frames:0,since:now,tick:t});total.step=total.build=total.n=0}
+setInterval(report,1000);
+let sent='';
+function input(){
+ const q='?'+(from?1:0)+','+spin(drag[0]/zoom,drag[1]/zoom).join(',')+taps.map(t=>';'+t.join(',')).join('')+[...held].map(([id,p])=>'@'+[...world(p),id]).join('')+(shut!==null?'!'+shut:'')+(accel?'*'+accel.join(','):'')+(snap?'$':'');snap=false;taps=[];shut=null;sent=q;
+ Module.ccall('h_get','number',['string'],['/input'+q])}
+function frame(){
+ const s=decode(get('/frame').buffer);if(log)note(sent,s);
+ for(const a of s.actors)if(!(a.i in art))art[a.i]=load(JSON.parse(utf8.decode(get('/art?'+a.i))));
+ if(s.share){const b=document.querySelector("#share");b.dataset.text=s.share;b.style.display="block"}if(s.silence){if(mixer)mixer.port.postMessage({stop:true});playing.forEach(a=>a.pause());playing.clear();blocked.clear()}(s.sounds||[]).forEach(play);if(s.vibrate&&navigator.vibrate)navigator.vibrate(s.vibrate);
+ prev=cur||s;cur=s}
+const mix=(a,b,k)=>a+(b-a)*k;
+const texts=new Map();
+function text(a,s){const q=Math.ceil(Math.log2(s)*4),b=a.box,f=!!face(a.font);let t=texts.get(a.u);
+ if(!t||t.q!==q||t.text!==a.text||t.f!==f||t.font!==a.font||t.size!==a.size||t.color!==a.color||t.align!==a.align||t.x!==b[0]||t.y!==b[1]||t.w!==b[2]){
+  if(texts.size>500)texts.clear();texts.set(a.u,t={q,text:a.text,f,font:a.font,size:a.size,color:a.color,align:a.align,x:b[0],y:b[1],w:b[2],r:label(a,s)})}
+ return t.r}
+const near=(x,y,u,v)=>(u-x)*(u-x)+(v-y)*(v-y)<4;
+// Draws between steps p and q without building any per-frame objects for the actors.
+function draw(p,q,k){const pc=p.camera,qc=q.camera;cam=near(pc[0],pc[1],qc[0],qc[1])?[mix(pc[0],qc[0],k),mix(pc[1],qc[1],k)]:qc;zoom=q.zoom;turn=q.turn;
+ // Match the screen's real pixels.
+ const W=Math.round(c.clientWidth*devicePixelRatio*res)||600,H=Math.round(W*1.4),u=W/10;if(c.width!==W||c.height!==H){c.width=W;c.height=H;gl.viewport(0,0,W,H);gl.uniform2f(setup.size,W,H)}
+ else if(setup.fresh){gl.viewport(0,0,W,H);gl.uniform2f(setup.size,W,H)}setup.fresh=false;
+ if(q.background!==backName){backName=q.background;back=backName.match(/\d+/g).map(v=>v/255)}gl.clearColor(back[0],back[1],back[2],1);gl.clear(gl.COLOR_BUFFER_BIT);
+ const list=q.actors,wc=Math.cos(-turn),ws=Math.sin(-turn);
+ // Workaround: screen-fixed text goes last, until the engine layers it like Castle.
+ for(let pass=0;pass<2;pass++)for(let j=0;j<list.length;j++){const a=list[j];if(!!(a.hud&&a.text!==undefined)!==(pass===1))continue;
+  const d=art[a.i];if(!d&&a.text===undefined)continue;let px=a.x,py=a.y,ang=a.angle;let w=p.actors[j];if(!w||w.u!==a.u)w=(p.by||(p.by=new Map(p.actors.map(o=>[o.u,o])))).get(a.u);
+  // Camera-relative positions are scene units: the zoom moves them on screen back to where they were.
+  const hz=a.hud?q.zoom:1,wz=a.hud?p.zoom:1;px*=hz;py*=hz;
+  if(w&&near(w.x*wz,w.y*wz,px,py)){px=mix(w.x*wz,px,k);py=mix(w.y*wz,py,k);ang=mix(w.angle,ang,k)}
+  const z=a.hud?1:zoom,s=u*z,fine=u*(a.hud?1:Math.max(zoom,1.35)),view=a.hud?0:-turn,vc=a.hud?1:wc,vn=a.hud?0:ws,x=px-(a.hud?0:cam[0]),y=py-(a.hud?0:cam[1]),n=Math.cos(view+ang),m=Math.sin(view+ang);
+  const tx=W/2+s*(vc*x-vn*y),ty=H/2+s*(vn*x+vc*y),o=a.o??1;
+  if(a.text!==undefined){const r=text(a,s);quad(r.img,s*n,s*m,-s*m,s*n,tx,ty,r.x,r.y,r.w,r.h,o);continue}
+  const i=Math.min(a.f,d.frames.length)-1,t=sprite(a.i,i,d.frames[i]||[],d.ppu,fine*Math.max(Math.abs(a.sx),Math.abs(a.sy)));
+  // While loading, the other animation frames are rendered too.
+  if(warm)for(let f=0;f<d.frames.length;f++)if(f!==i)sprite(a.i,f,d.frames[f]||[],d.ppu,fine*Math.max(Math.abs(a.sx),Math.abs(a.sy)));
+  if(t)quad(t.img,s*n*a.sx,s*m*a.sx,-s*m*a.sy,s*n*a.sy,tx,ty,t.x,t.y,t.w,t.h,o)}}
+let backName='',back=[0,0,0];const STEP=1000/60;let last=performance.now(),owed=0;
+// Renders the starting sprites behind a loading bar, so the game does not begin by stalling on them.
+// Every drawing and sound the rules can reach, so nothing is loaded for the first time during play.
+function allArt(list){for(const i of list)if(!(i in art))art[i]=load(JSON.parse(utf8.decode(get('/art?'+i))))}
+async function allSounds(deck){const urls=new Set(),walk=o=>{if(!o||typeof o!=='object')return;
+  if(o.name==='play sound'&&o.params){const p=o.params,n=k=>typeof p[k]==='number'?Math.trunc(p[k]):p[k]===undefined?0:null;
+   if(p.type==='library'&&p.uploadUrl)urls.add(p.uploadUrl);if(p.type==='microphone'&&p.recordingUrl)urls.add(p.recordingUrl);
+   if(p.type==='sfxr'){const v=['seed','mutationSeed','mutationAmount'].map(n);if(!v.includes(null))urls.add('/sfxr?'+[p.category||'',...v].join(','))}}
+  Object.values(o).forEach(walk)};walk(deck);
+ await Promise.race([Promise.all([...urls].map(u=>bank(u).done)),new Promise(r=>setTimeout(r,1200))])}
+// Sprites for actors that are not on screen yet, at their starting size and the current zoom.
+async function allSprites(){const u=c.width/10*Math.max(zoom,1.35);let t0=performance.now();
+ for(const[i,d]of Object.entries(art))for(let f=0;f<d.frames.length;f++){const t=sprite(+i,f,d.frames[f]||[],d.ppu,u*d.size);if(t)texture(t.img);
+  if(performance.now()-t0>30){await new Promise(requestAnimationFrame);t0=performance.now()}}}
+async function prewarm(){const box=document.createElement('div');box.style.cssText='position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:#222;color:#fff;font:16px sans-serif';
+ box.innerHTML='Loading<progress max=1 value=0></progress>';document.body.appendChild(box);
+ try{const need=JSON.parse(utf8.decode(get('/needs')));allArt(need.art);const sound=allSounds(need.rules);await Promise.all(Object.values(art).flatMap(d=>d.frames.flat().filter(l=>l.img).map(l=>l.img.decode().catch(()=>{}))));
+  for(let n=0;n<600;n++){await new Promise(requestAnimationFrame);const had=sprites.size;warm={end:performance.now()+30,made:0,left:new Set()};draw(cur,cur,0);flush();
+   const left=warm.left.size;box.lastChild.value=sprites.size/(sprites.size+left||1);if(!left)break}
+  await allSprites();await sound}
+ catch(e){console.error(e)}finally{warm=null;box.remove()}}
+// Slow frames, shown under #perf: where the time went and what was made for the first time.
+const slow=[];let seenAt=0,heard=0;
+// Weak phones: draw fewer pixels, only while frames are slow and the game step is not the cause.
+// A step down that does not help (a 30 Hz screen, say) is undone and not tried again.
+let res=1,locked=false,before=0;const pace={n:0,gap:0,step:0};
+function adapt(gap,step){if(locked||warm||document.hidden||!gap||gap>250)return;pace.gap+=gap;pace.step+=step;if(++pace.n<120)return;
+ const g_=pace.gap/pace.n,s_=pace.step/pace.n;pace.n=pace.gap=pace.step=0;
+ if(before&&g_>before*.9){res+=.2;locked=true;return}before=0;
+ if(g_>21&&s_<10&&res>.55){before=g_;res-=.2}}
+function loop(){const began=performance.now(),gap=seenAt?began-seenAt:0;seenAt=began;const had=[sprites.size,uploads,rasters.size,total.step,total.build,heard];let drew=0,worst=0,steps=0,rules='';try{
+ // At most 2 catch-up steps, so a slow phone slows the game down instead of freezing.
+ owed=Math.min(owed+began-last,STEP*2);last=began;
+ while(owed>=STEP){const t0=performance.now();input();Module.ccall('h_step',null,[],[]);const t1=performance.now();frame();owed-=STEP;steps++;if(t1-t0>worst){worst=t1-t0;rules=part}total.step+=t1-t0;total.build+=performance.now()-t1;total.n++}
+ const drawing=performance.now();
+ if(cur){trim();draw(prev,cur,owed/STEP);boxes(cur.boxes);flush();if(shot){shot=false;const a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='snapshot.png';a.click();snap=true}}
+ drew=performance.now()-drawing;perf.draw+=drew;perf.frames++;adapt(gap,drawing-began);
+ const spent=performance.now()-began;if(gap>34||worst>16){slow.push(`gap ${gap|0} 1step ${worst|0} x${steps} build ${(total.build-had[4])|0} draw ${drew|0}\n spr ${sprites.size-had[0]} txt ${rasters.size-had[2]} snd ${heard-had[5]} z ${zoom.toFixed(2)}\n ${rules}`);if(slow.length>8)slow.shift()}}catch(e){console.error(e)}requestAnimationFrame(loop)}
+const shutter=document.createElement('button');shutter.textContent='Take snapshot';shutter.style.cssText='position:fixed;top:8px;right:8px;display:none';document.body.appendChild(shutter);
+shutter.onclick=()=>{shot=true};
+setInterval(()=>{const s=cur;shutter.style.display=s&&s.snapshot?'block':'none'},200);
+const sharer=document.createElement('button');sharer.id='share';sharer.textContent='Share result';sharer.style.cssText='position:fixed;top:8px;left:8px;display:none';document.body.appendChild(sharer);
+sharer.onclick=async()=>{try{if(navigator.share)await navigator.share({text:sharer.dataset.text});else await navigator.clipboard.writeText(sharer.dataset.text);sharer.style.display='none'}catch(e){console.log(e)}};
+var Module={print(t){if(t.startsWith('PART '))part=t.slice(5);else console.log(t)},async onRuntimeInitialized(){try{
+ Module.FS.writeFile('/deck.json',new Uint8Array(await(await fetch('deck.json')).arrayBuffer()));
+ Module.callMain(['/deck.json']);frame();await prewarm();ready=true;taps=[];last=performance.now();loop()}catch(e){console.error(e)}}};
+
+// Records the game canvas itself (no screen recorder); tap again to stop and save.
+const rec=document.createElement('button');rec.textContent='Record';document.querySelector('button').after(' ',rec);let recorder=null;
+rec.onclick=()=>{if(recorder){recorder.stop();return}
+ const type=['video/mp4;codecs=avc1','video/webm;codecs=vp8','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));if(!type){rec.textContent='Cannot record here';return}
+ const parts=[],began=performance.now(),r=new MediaRecorder(c.captureStream(30),{mimeType:type,videoBitsPerSecond:4e6});
+ const clock=setInterval(()=>rec.textContent=`Stop (${Math.round((performance.now()-began)/1000)} s)`,500);
+ r.ondataavailable=e=>parts.push(e.data);
+ r.onstop=()=>{clearInterval(clock);recorder=null;rec.textContent='Record';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(parts,{type}));a.download=`hercules-${Date.now()}.${type.includes('mp4')?'mp4':'webm'}`;a.click()};
+ r.start();recorder=r;rec.textContent='Stop (0 s)'};
+
+let log=null;
+const short=n=>typeof n==='number'?Math.round(n*1000)/1000:n,round=(k,v)=>short(v);
+const add=o=>log&&log.lines.push(JSON.stringify(o,round));
+// Every step: input, timing and events. Ten times a second: engine state, listing only the actors that changed.
+function note(q,s){const n=log.steps++,line={n,t:s.t,ms:short(performance.now()-log.began),in:q};
+ for(const k of['sounds','share','silence','vibrate','snapshot','boxes'])if(s[k]&&s[k].length!==0)line[k]=s[k];
+ if(n%6===0){const e=JSON.parse(utf8.decode(get('/median')));
+  e.actors=e.actors.filter(a=>{const v=JSON.stringify(a,round),same=log.seen.get(a.u)===v;log.seen.set(a.u,v);return !same});
+  const live=new Set(s.actors.map(a=>a.u));
+  Object.assign(line,{camera:s.camera,zoom:s.zoom,turn:s.turn,engine:e,heldOnPage:[...held],active,
+   drawn:s.actors.filter(a=>a.hud||a.text!==undefined).map(a=>[a.u,a.x,a.y,a.text]),shown:[...live].length,perf:part})}
+ add(line);if(n%6===0)collect(n);if(n>=60*60)median.onclick()}
+function collect(n){const t=JSON.parse(utf8.decode(get('/trace')));
+ for(const[id,text,...links]of t.code)log.code.set(id,`L${id}: ${text}${links.length?'  ; '+links.join(', '):''}`);
+ for(const[u,title,when,id]of t.triggers){const k=u+' '+when+' '+id;if(!log.triggers.has(k))log.triggers.set(k,`#${u} "${title}"  WHEN ${when} -> L${id}`)}
+ if(t.ran.length)log.rules.push(`@${n}`,...t.ran.map(([u,id,times])=>`  #${u} L${id}${times>1?' x'+times:''}`));
+ if(t.mods.length)log.mods.push(`@${n}`,...t.mods.map(([by,u,id,times])=>`  #${by} -> #${u} L${id}${times>1?' x'+times:''}`))}
+// A zip with no compression: enough to bundle the .median files.
+const table=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+function zip(files){const enc=new TextEncoder(),out=[],dir=[];let at=0;const le=(...v)=>new Uint8Array(v.flatMap(([x,n])=>Array.from({length:n},(_,i)=>x>>>i*8&255)));
+ for(const[name,text]of files){const nm=enc.encode(name),data=enc.encode(text);let c=-1;for(const b of data)c=table[(c^b)&255]^(c>>>8);c=(c^-1)>>>0;
+  const common=[[20,2],[0,2],[0,2],[0,2],[33,2],[c,4],[data.length,4],[data.length,4],[nm.length,2],[0,2]];
+  out.push(le([0x04034b50,4],...common),nm,data);dir.push(le([0x02014b50,4],[20,2],...common,[0,2],[0,2],[0,2],[0,4],[at,4]),nm);at+=30+nm.length+data.length}
+ const size=dir.reduce((n,p)=>n+p.length,0);return new Blob([...out,...dir,le([0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[at,4],[0,2])],{type:'application/zip'})}
+const median=document.createElement('button');median.textContent='Median';
+for(const type of['pointerdown','pointerup','pointercancel','lostpointercapture','contextmenu','blur','focus','visibilitychange','error','unhandledrejection'])
+ addEventListener(type,e=>add({event:type,id:e.pointerId,x:e.clientX,y:e.clientY,target:e.target&&e.target.tagName,message:e.message||e.reason&&String(e.reason),hidden:document.hidden,ms:log&&performance.now()-log.began}),true);
+for(const k of['log','warn','error']){const f=console[k].bind(console);console[k]=(...a)=>{add({console:k,text:a.map(String).join(' ')});f(...a)}}
+median.onclick=()=>{if(!log){if(!ready)return;log={steps:0,began:performance.now(),seen:new Map(),lines:[],code:new Map(),triggers:new Map(),rules:[],mods:[]};get('/trace');
+  add({format:'hercules_debug',version:2,date:new Date().toISOString(),screen:[c.width,c.height],pixelRatio:devicePixelRatio,agent:navigator.userAgent});median.textContent='Stop Median';return}
+ get('/untrace');const head=['; triggers',...log.triggers.values(),'','; instructions',...[...log.code].sort((a,b)=>a[0]-b[0]).map(e=>e[1]),''];
+ const a=document.createElement('a');a.href=URL.createObjectURL(zip([['state.median',log.lines.join('\n')],
+  ['rules.median',[...head,'; executed: @step, then #actor Lline xCount',...log.rules].join('\n')],
+  ['mods.median',['; one actor acting on another: #from -> #to Lline; see rules.median for the listing',...log.mods].join('\n')]]));
+ a.download=`median-${Date.now()}.zip`;a.click();log=null;median.textContent='Median'};
+const bar=document.createElement('div');bar.id='bar';bar.append(document.querySelector('button'),rec,median);document.body.appendChild(bar);
+</script><script src=vmhercules.js></script>

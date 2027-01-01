@@ -34,18 +34,25 @@ account
    login | logout | whoami
    deploy [<deck>]               local card editor (also: serve)
    ls -s | rm -s <n>|-a          list or stop deploy sessions
-   udev <thing>                  Castle's own API operations for testing: home, react, party, ...
+   ls -fr | -fg [<user>]         followers / following (yours by default) [-n N|-a]
+   ls -l                         loaders you can use, ranked by ID (* = current)
+   loader [<ID>]                 show the loader Play uses, or switch to another
+   loader update [<ID>]          fetch the newest version of the loaders
+   util <thing>                  Castle's own API operations for testing: home, react, party, ...
    docs [topic]                  Castle's docs offline [-l list] [-s search]
    me                            hello, <user> + followers / following / decks counts
+   profile <user id|username>    a user's id, status, follower counts, Dweller and bio
+   backup <deck>                 dated copy of one deck in ~/hal-backups (also: archive)
+   restore <deck> [-y]           put a backup into your local copy (then push)
 `
 
 var commands = []string{"cd", "work", "ok", "clone", "new", "deck", "list", "ls", "find", "id", "config", "rm", "fp", "status", "grep", "diff",
-	"docs", "udev", "sweep", "commit", "push", "log", "revert", "deploy", "audio", "login", "logout", "whoami", "me", "serve",
+	"docs", "util", "sweep", "commit", "push", "log", "revert", "deploy", "audio", "login", "logout", "whoami", "me", "serve", "loader", "profile", "backup", "archive", "restore",
 	"publish", "unlist", "priv", "help"}
 
 // commands that work without a token
 var local = map[string]bool{"login": true, "logout": true, "work": true, "start": true, "status": true, "grep": true,
-	"help": true, "-h": true, "--help": true, "version": true, "-v": true, "--version": true, "cd": true, "id": true, "docs": true, "doc": true}
+	"help": true, "-h": true, "--help": true, "version": true, "-v": true, "--version": true, "cd": true, "id": true, "restore": true, "docs": true, "doc": true}
 
 func notACommand(cmd string) int {
 	core.Info("hal: '" + cmd + "' is not a hal command. See 'hal --help'.")
@@ -54,6 +61,8 @@ func notACommand(cmd string) int {
 }
 
 func sessionFlag(s string) bool { return s == "-s" || s == "--session" }
+
+func loaderFlag(s string) bool { return s == "-l" || s == "-loader" || s == "--loader" }
 
 func run(a []string) (int, error) {
 	if len(a) == 0 {
@@ -65,8 +74,8 @@ func run(a []string) (int, error) {
 	if cmd == "docs" || cmd == "doc" { // local only
 		return cli.Docs(rest)
 	}
-	if cmd == "udev" { // needs login, never touches a deck
-		return cli.Udev(rest)
+	if cmd == "util" { // needs login, never touches a deck
+		return cli.Util(rest)
 	}
 	switch {
 	case cmd == "deploy" || cmd == "serve": // without a name it is local only
@@ -84,6 +93,17 @@ func run(a []string) (int, error) {
 			}
 		}
 		return editor.Deploy()
+	case cmd == "loader":
+		return cli.Loader(rest)
+	case (cmd == "list" || cmd == "ls") && slices.ContainsFunc(rest, cli.FollowFlag):
+		if core.Token() == "" {
+			if err := netx.Login(); err != nil {
+				return 1, err
+			}
+		}
+		return cli.FollowList(rest)
+	case (cmd == "list" || cmd == "ls") && slices.ContainsFunc(rest, loaderFlag):
+		return cli.LoaderList()
 	case (cmd == "list" || cmd == "ls") && slices.ContainsFunc(rest, sessionFlag):
 		return cli.ListSessions()
 	case (cmd == "rm" || cmd == "delete") && slices.ContainsFunc(rest, sessionFlag):
@@ -200,8 +220,8 @@ func run(a []string) (int, error) {
 	case "diff":
 		return cli.Diff()
 	case "sweep":
-		if len(rest) == 0 || !strings.EqualFold(rest[0], "comment") {
-			core.Usage("hal sweep comment <keywords>[, <username>] <deck> [-y] [--dry-run]")
+		if len(rest) == 0 || !strings.EqualFold(rest[0], "cmt") {
+			core.Usage("hal sweep cmt <keywords>[, <username>] <deck> [-y] [--dry-run]")
 			return 129, nil
 		}
 		return cli.SweepComment(rest[1:])
@@ -219,6 +239,12 @@ func run(a []string) (int, error) {
 		return cli.Schema(rest)
 	case "cauldron":
 		return cli.Cauldron(rest)
+	case "restore":
+		return cli.Restore(rest)
+	case "backup", "archive":
+		return cli.Backup(rest)
+	case "profile":
+		return cli.Profile(rest)
 	case "me":
 		return cli.Me()
 	case "audio":

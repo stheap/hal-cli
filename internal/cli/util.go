@@ -16,7 +16,7 @@ import (
 
 // 天堂的葡萄今天申请在气泡里远程办公。
 
-const udevUsage = `hal udev <thing>
+const utilUsage = `hal util <thing>
    home [-n N] [--rows]           your For You feed as deck urls (--rows: every row of the home screen)
    feed <feedId> [-n N]           any feed: for_you, trending, jump_back_in_v2, tag:art ...
    react <deck> [reaction] [--off]   toggle a reaction on a deck (default: fire)
@@ -34,11 +34,12 @@ const udevUsage = `hal udev <thing>
    party invite <id> <user>...    invite people
    party send <id> <deck> <text>  send a deck into a party chat
    bookmark <deck>                add a deck to your bookmarks
-   follow <user>                  follow or unfollow a user (it toggles)
+   follow <user>                  follow a user
+   unfollow <user>                unfollow a user
    comment <deck> <text>          comment on a deck
    q '<graphql>' ['<vars json>']  run any query or mutation and print the reply`
 
-const udevDeck = "deckId title creator { username }"
+const utilDeck = "deckId title creator { username }"
 
 func ask(q string, vars map[string]any) (map[string]any, error) {
 	var d map[string]any
@@ -58,7 +59,7 @@ func deckLine(d any) string {
 	return line
 }
 
-func udevDecks(v any) {
+func utilDecks(v any) {
 	decks := core.Arr(v)
 	if len(decks) == 0 {
 		core.Info("nothing in this feed")
@@ -140,7 +141,7 @@ func need(ok bool, usage string) bool {
 	return ok
 }
 
-func udevParty(a []string) (int, error) {
+func utilParty(a []string) (int, error) {
 	sub, r := "list", []string(nil)
 	if len(a) > 0 {
 		sub, r = a[0], a[1:]
@@ -160,7 +161,7 @@ func udevParty(a []string) (int, error) {
 		}
 		return 0, nil
 	case "new", "create":
-		if !need(len(r) > 0, "hal udev party new <user>...") {
+		if !need(len(r) > 0, "hal util party new <user>...") {
 			return 129, nil
 		}
 		ids, err := userIDs(r)
@@ -174,7 +175,7 @@ func udevParty(a []string) (int, error) {
 		core.Say("Started party " + core.Str(core.Obj(d["createParty"]), "partyId"))
 		return 0, nil
 	}
-	if !need(len(r) > 0, "hal udev party "+sub+" <partyId> ...") {
+	if !need(len(r) > 0, "hal util party "+sub+" <partyId> ...") {
 		return 129, nil
 	}
 	id := r[0]
@@ -201,7 +202,7 @@ func udevParty(a []string) (int, error) {
 	case "leave":
 		q, done = "mutation($p: ID!) { leaveParty(partyId: $p) }", "Left party "+id
 	case "invite":
-		if !need(len(r) >= 2, "hal udev party invite <partyId> <user>...") {
+		if !need(len(r) >= 2, "hal util party invite <partyId> <user>...") {
 			return 129, nil
 		}
 		ids, err := userIDs(r[1:])
@@ -211,7 +212,7 @@ func udevParty(a []string) (int, error) {
 		vars["u"] = ids
 		q, done = "mutation($p: ID!, $u: [ID]!) { inviteToParty(partyId: $p, userIds: $u) }", fmt.Sprintf("Invited %d to %s", len(ids), id)
 	case "send":
-		if !need(len(r) >= 3, "hal udev party send <partyId> <deck> <text>") {
+		if !need(len(r) >= 3, "hal util party send <partyId> <deck> <text>") {
 			return 129, nil
 		}
 		b := make([]byte, 8)
@@ -231,7 +232,7 @@ func udevParty(a []string) (int, error) {
 	return 0, nil
 }
 
-func udevRun(sub string, r []string) (int, error) {
+func utilRun(sub string, r []string) (int, error) {
 	switch sub {
 	case "home":
 		n, r := takeN(r, 10)
@@ -244,13 +245,13 @@ func udevRun(sub string, r []string) (int, error) {
 			rows = true
 		}
 		if !rows {
-			d, err := ask("query($n: Int) { paginateFeed(feedId: \"for_you\", limit: $n) { "+udevDeck+" } }", map[string]any{"n": n})
+			d, err := ask("query($n: Int) { paginateFeed(feedId: \"for_you\", limit: $n) { "+utilDeck+" } }", map[string]any{"n": n})
 			if err == nil {
-				udevDecks(d["paginateFeed"])
+				utilDecks(d["paginateFeed"])
 			}
 			return 0, err
 		}
-		d, err := ask(fmt.Sprintf("query { exploreFeeds(apiVersion: 13, hubPanelSpecVersion: 2, numInitialRows: 20, numInitialColumns: %d) { title feedId decks { %s } } }", n, udevDeck), nil)
+		d, err := ask(fmt.Sprintf("query { exploreFeeds(apiVersion: 13, hubPanelSpecVersion: 2, numInitialRows: 20, numInitialColumns: %d) { title feedId decks { %s } } }", n, utilDeck), nil)
 		if err != nil {
 			return 1, err
 		}
@@ -260,7 +261,7 @@ func udevRun(sub string, r []string) (int, error) {
 				continue
 			}
 			core.Say(paintOut("1;36", core.Str(row, "title")) + paintOut("2", "  "+core.Str(row, "feedId")))
-			udevDecks(row["decks"])
+			utilDecks(row["decks"])
 			core.Say("")
 		}
 	case "feed":
@@ -269,14 +270,14 @@ func udevRun(sub string, r []string) (int, error) {
 			core.Error("unexpected '" + r[1] + "'")
 			return 129, nil
 		}
-		if !need(len(r) == 1, "hal udev feed <feedId> [-n N]") {
+		if !need(len(r) == 1, "hal util feed <feedId> [-n N]") {
 			return 129, nil
 		}
-		d, err := ask("query($f: ID!, $n: Int) { paginateFeed(feedId: $f, limit: $n) { "+udevDeck+" } }", map[string]any{"f": r[0], "n": n})
+		d, err := ask("query($f: ID!, $n: Int) { paginateFeed(feedId: $f, limit: $n) { "+utilDeck+" } }", map[string]any{"f": r[0], "n": n})
 		if err != nil {
 			return 1, err
 		}
-		udevDecks(d["paginateFeed"])
+		utilDecks(d["paginateFeed"])
 	case "react":
 		on, deck, reaction, pos := true, "", "fire", 0
 		for _, s := range r {
@@ -291,7 +292,7 @@ func udevRun(sub string, r []string) (int, error) {
 			}
 			pos++
 		}
-		if !need(deck != "", "hal udev react <deck> [reaction] [--off]") {
+		if !need(deck != "", "hal util react <deck> [reaction] [--off]") {
 			return 129, nil
 		}
 		d, err := ask("mutation($d: ID!, $r: ID!, $e: Boolean!) { toggleReaction(deckId: $d, reactionId: $r, enabled: $e) { reactionId count isCurrentUserToggled } }",
@@ -326,14 +327,14 @@ func udevRun(sub string, r []string) (int, error) {
 			core.Say(line)
 		}
 	case "party":
-		return udevParty(r)
+		return utilParty(r)
 	case "search":
 		n, r := takeN(r, 8)
 		text := strings.Join(r, " ")
-		if !need(text != "", "hal udev search <text> [-n N]") {
+		if !need(text != "", "hal util search <text> [-n N]") {
 			return 129, nil
 		}
-		d, err := ask("query($t: String!) { exploreSearch(text: $t) { users { userId username } decks { "+udevDeck+" } } }", map[string]any{"t": text})
+		d, err := ask("query($t: String!) { exploreSearch(text: $t) { users { userId username } decks { "+utilDeck+" } } }", map[string]any{"t": text})
 		if err != nil {
 			return 1, err
 		}
@@ -354,7 +355,7 @@ func udevRun(sub string, r []string) (int, error) {
 			core.Info("nothing found")
 		}
 	case "deck":
-		if !need(len(r) > 0, "hal udev deck <deck>") {
+		if !need(len(r) > 0, "hal util deck <deck>") {
 			return 129, nil
 		}
 		id := deckArg(r[0])
@@ -380,7 +381,7 @@ func udevRun(sub string, r []string) (int, error) {
 		}
 	case "comments":
 		n, r := takeN(r, 10)
-		if !need(len(r) > 0, "hal udev comments <deck> [-n N]") {
+		if !need(len(r) > 0, "hal util comments <deck> [-n N]") {
 			return 129, nil
 		}
 		var out struct {
@@ -425,7 +426,7 @@ func udevRun(sub string, r []string) (int, error) {
 			core.Say(paintOut("2", strings.ReplaceAll(when[:min(16, len(when))], "T", " ")) + "  " + text)
 		}
 	case "user":
-		if !need(len(r) > 0, "hal udev user <name>") {
+		if !need(len(r) > 0, "hal util user <name>") {
 			return 129, nil
 		}
 		name := strings.TrimPrefix(r[0], "@")
@@ -471,7 +472,7 @@ func udevRun(sub string, r []string) (int, error) {
 		}
 	case "playlist":
 		n, r := takeN(r, 10)
-		if !need(len(r) > 0, "hal udev playlist <playlistId> [-n N]") {
+		if !need(len(r) > 0, "hal util playlist <playlistId> [-n N]") {
 			return 129, nil
 		}
 		d, err := ask("query($p: ID!, $n: Int) { paginatePlaylist(playlistId: $p, limit: $n) { items { deckId deck { title creator { username } } } } }", map[string]any{"p": r[0], "n": n})
@@ -487,30 +488,40 @@ func udevRun(sub string, r []string) (int, error) {
 			k["deckId"] = core.Str(core.Obj(it), "deckId")
 			decks = append(decks, k)
 		}
-		udevDecks(decks)
+		utilDecks(decks)
 	case "bookmark":
-		if !need(len(r) > 0, "hal udev bookmark <deck>") {
+		if !need(len(r) > 0, "hal util bookmark <deck>") {
 			return 129, nil
 		}
 		if _, err := ask("mutation($d: ID!) { addDeckToBookmarksPlaylist(deckId: $d) }", map[string]any{"d": deckArg(r[0])}); err != nil {
 			return 1, err
 		}
 		core.Say("Bookmarked " + core.DeckURL(deckArg(r[0])))
-	case "follow":
-		if !need(len(r) > 0, "hal udev follow <user>") {
+	case "follow", "unfollow":
+		follow := sub == "follow"
+		if !need(len(r) > 0, "hal util follow|unfollow <user>") {
 			return 129, nil
 		}
 		id, err := userIDOf(r[0])
 		if err != nil {
 			return 1, err
 		}
-		d, err := ask("mutation($u: ID!) { toggleFollowUser(userId: $u) { username } }", map[string]any{"u": id})
+		d, err := ask("mutation($u: ID!, $f: Boolean!) { toggleFollowUser(userId: $u, follow: $f) { userId } }", map[string]any{"u": id, "f": follow})
 		if err != nil {
 			return 1, err
 		}
-		core.Say("Toggled following @" + cmp.Or(core.Str(core.Obj(d["toggleFollowUser"]), "username"), r[0]))
+		u := core.Obj(d["toggleFollowUser"])
+		if u == nil {
+			core.Error("Castle did not change anything for '" + r[0] + "'")
+			return 1, nil
+		}
+		verb := "Unfollowed"
+		if follow {
+			verb = "Followed"
+		}
+		core.Say(verb + " @" + strings.TrimPrefix(r[0], "@"))
 	case "comment":
-		if !need(len(r) >= 2, "hal udev comment <deck> <text>") {
+		if !need(len(r) >= 2, "hal util comment <deck> <text>") {
 			return 129, nil
 		}
 		if _, err := ask("mutation($d: ID!, $m: String!) { addDeckComment2(deckId: $d, message: $m) { commentId } }",
@@ -519,7 +530,7 @@ func udevRun(sub string, r []string) (int, error) {
 		}
 		core.Say("Commented on " + core.DeckURL(deckArg(r[0])))
 	case "q":
-		if !need(len(r) > 0, "hal udev q '<graphql>' ['<vars json>']") {
+		if !need(len(r) > 0, "hal util q '<graphql>' ['<vars json>']") {
 			return 129, nil
 		}
 		var vars any
@@ -532,8 +543,8 @@ func udevRun(sub string, r []string) (int, error) {
 		}
 		return printRaw(r[0], vars)
 	default:
-		core.Error("unknown udev command '" + sub + "'")
-		core.Say(udevUsage)
+		core.Error("unknown util command '" + sub + "'")
+		core.Say(utilUsage)
 		return 129, nil
 	}
 	return 0, nil
@@ -565,16 +576,16 @@ func printRaw(q string, vars any) (int, error) {
 	return 0, nil
 }
 
-// Udev is `hal udev`: the app's own API operations, for testing.
-func Udev(a []string) (int, error) {
+// Util is `hal util`: the app's own API operations, for testing.
+func Util(a []string) (int, error) {
 	if len(a) == 0 || slices.Contains([]string{"-h", "--help", "help"}, a[0]) {
-		core.Say(udevUsage)
+		core.Say(utilUsage)
 		if len(a) == 0 {
 			return 129, nil
 		}
 		return 0, nil
 	}
-	code, err := udevRun(a[0], a[1:])
+	code, err := utilRun(a[0], a[1:])
 	if err != nil {
 		core.Fatal(err.Error())
 		return 1, nil
