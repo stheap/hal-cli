@@ -22,7 +22,6 @@ var goldfishFS embed.FS
 var goldfishAssets = map[string][2]string{
 	"/":          {"index.html", "text/html; charset=utf-8"},
 	"/font.ttf":  {"Oxanium-VariableFont_wght.ttf", "font/ttf"},
-	"/icons.ttf": {"CastleIcon.ttf", "font/ttf"},
 	"/head.otf":  {"Basteleur-Bold.otf", "font/otf"},
 	"/home.png":  {"browse.png", "image/png"},
 	"/party.png": {"party.png", "image/png"},
