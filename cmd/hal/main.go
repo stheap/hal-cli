@@ -33,6 +33,8 @@ record your work on the current deck
 account
    login | logout | whoami
    deploy [<deck>]               local card editor (also: serve)
+   goldfish                      Goldfish, Hal's client wrapper (WIP)
+   goldfish comment <party|deck> <image> [msg]  post an image
    ls -s | rm -s <n>|-a          list or stop deploy sessions
    ls -d -u <user>               another user's decks (public ones)
    ls -b [<deck>]                your boosted decks, or who boosted a deck
@@ -49,7 +51,7 @@ account
 `
 
 var commands = []string{"cd", "work", "ok", "clone", "new", "deck", "list", "ls", "find", "id", "config", "rm", "fp", "status", "grep", "diff",
-	"docs", "util", "sweep", "commit", "push", "log", "revert", "deploy", "audio", "login", "logout", "whoami", "me", "serve", "loader", "profile", "backup", "archive", "restore",
+	"docs", "util", "sweep", "commit", "push", "log", "revert", "deploy", "audio", "login", "logout", "whoami", "me", "serve", "goldfish", "loader", "profile", "backup", "archive", "restore",
 	"publish", "unlist", "priv", "help"}
 
 // commands that work without a token
@@ -80,6 +82,15 @@ func run(a []string) (int, error) {
 		return cli.Util(rest)
 	}
 	switch {
+	case cmd == "goldfish":
+		if len(rest) > 0 && rest[0] == "comment" {
+			return cli.GoldfishComment(rest[1:])
+		}
+		if len(rest) > 0 {
+			core.Usage("hal goldfish")
+			return 129, nil
+		}
+		return editor.Goldfish()
 	case cmd == "deploy" || cmd == "serve": // without a name it is local only
 		if len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
 			core.Usage("hal deploy [<nick|title>]")

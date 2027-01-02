@@ -243,11 +243,20 @@ func hotkeys() (restore func(), ok bool) {
 }
 
 // Deploy serves the editor on this machine only, until Ctrl-C.
-func Deploy() (int, error) {
+func Deploy() (int, error) { return listen(false) }
+
+// Goldfish runs like Deploy, but serves only a placeholder message.
+func Goldfish() (int, error) { return listen(true) }
+
+func listen(goldfish bool) (int, error) {
 	var l net.Listener
 	var err error
 	port := 0
-	for _, p := range ports {
+	try := ports
+	if goldfish {
+		try = []int{7825} // fixed: the installed app lives at this address
+	}
+	for _, p := range try {
 		if l, err = net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(p)); err == nil {
 			port = p
 			break
@@ -257,13 +266,19 @@ func Deploy() (int, error) {
 		}
 	}
 	if port == 0 {
+		if goldfish {
+			return 128, fmt.Errorf("unable to listen on port 7825 (%w)", err)
+		}
 		return 128, fmt.Errorf("unable to listen: no free port (%w)", err)
 	}
-	if port != ports[0] {
+	if port != try[0] {
 		core.Info(fmt.Sprintf("port %d is busy, using %d instead", ports[0], port))
 	}
 	deckID, title := "", ""
-	if dir, deck, err := editorDeck(); err != nil {
+	serve, command, name := handler(port), "deploy", "editor"
+	if goldfish {
+		serve, command, name, title = goldfishHandler(port), "goldfish", "Goldfish", "Goldfish"
+	} else if dir, deck, err := editorDeck(); err != nil {
 		core.Warning(err.Error())
 		core.Hint("the editor needs a checked-out deck; run 'hal ok <deck>' and restart")
 	} else {
@@ -282,7 +297,7 @@ func Deploy() (int, error) {
 	if sid != 0 {
 		how = fmt.Sprintf("session %d; Ctrl-C or 'hal rm -s %d' to stop", sid, sid)
 	}
-	core.Info(fmt.Sprintf("Serving editor at http://localhost:%d/ (%s)", port, how))
+	core.Info(fmt.Sprintf("Serving %s at http://localhost:%d/ (%s)", name, port, how))
 
 	restore, keys := hotkeys()
 	done := func() {
@@ -310,7 +325,7 @@ func Deploy() (int, error) {
 		}()
 	}
 	failed := make(chan error, 1)
-	go func() { failed <- http.Serve(l, handler(port)) }()
+	go func() { failed <- http.Serve(l, serve) }()
 	select {
 	case <-stop:
 		done()
@@ -321,7 +336,7 @@ func Deploy() (int, error) {
 		l.Close()
 		self, err := os.Executable()
 		if err == nil {
-			err = syscall.Exec(self, []string{"hal", "deploy"}, os.Environ())
+			err = syscall.Exec(self, []string{"hal", command}, os.Environ())
 		}
 		return 128, fmt.Errorf("restart failed: %w", err)
 	case err := <-failed:

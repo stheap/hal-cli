@@ -1,0 +1,320 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hal Goldfish</title>
+<link rel=manifest href=/manifest.webmanifest><link rel=icon href=/icon-192.png><meta name=theme-color content="#000">
+<style>
+@font-face{font-family:Ox;src:url(/font.ttf)}
+@font-face{font-family:ci;src:url(/icons.ttf)}
+@font-face{font-family:Bas;src:url(/head.otf)}
+:root{color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+button{user-select:none;-webkit-user-select:none}
+html,body{height:100%}
+body{background:#000;color:#fff;font:15px/1.35 Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input{font:inherit;color:inherit;border:0;background:none}
+button{cursor:pointer}
+.i{font-family:ci;font-style:normal;font-size:24px;line-height:1;vertical-align:middle}
+nav{display:flex;border-top:1px solid #222;padding-bottom:env(safe-area-inset-bottom)}
+nav button{transition:opacity .2s cubic-bezier(.2,0,0,1);flex:1;height:56px;opacity:.45}
+nav button.on{opacity:1}
+nav img{width:30px;height:30px;object-fit:contain;vertical-align:middle}
+.pic{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#555;flex:none}
+main{flex:1;min-height:0;position:relative;margin-top:env(safe-area-inset-top)}
+#view{background:#000;z-index:1}
+.find{display:flex;gap:8px;padding:10px}
+.thumb{width:40px;height:56px;object-fit:cover;background:#111;flex:none}
+.att{display:block;max-width:min(100%,240px);max-height:320px;margin-top:6px;border-radius:6px}
+section{position:absolute;inset:0;overflow-y:auto}
+#home{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;background:#000}
+article{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;overflow-y:auto}
+.card{position:relative;width:100%;aspect-ratio:5/7;background:#111;overflow:hidden}
+.card img,.card iframe{width:100%;height:100%;border:0;object-fit:cover;display:block}
+.play{position:absolute;inset:0}
+.play i{font-size:64px;text-shadow:0 0 12px #000;opacity:.9}
+.row{display:flex;align-items:center;gap:18px;padding:10px 12px}
+.row button{display:flex;align-items:center;gap:5px;font-size:13px}
+.row .end{margin-left:auto}
+.on .i{color:#fff}
+.who{display:flex;gap:8px;padding:0 12px 14px;font-size:13px;overflow-wrap:anywhere}
+.who .pic{width:26px;height:26px}
+h1{font:24px Bas,serif}
+.title{display:flex;align-items:center;justify-content:space-between;padding:12px;border-bottom:1px solid #222}
+.item{display:flex;gap:10px;width:100%;text-align:left;padding:10px 12px;border-bottom:1px solid #1c1c1c;overflow-wrap:anywhere;align-items:flex-start}
+.item small{color:#888;font-size:12px}
+.item>div{min-width:0}
+.sheet{position:fixed;left:0;right:0;bottom:0;top:52px;background:#000;display:flex;flex-direction:column;z-index:2}
+.sheet.chat{top:0}
+.bar{display:flex;align-items:center;gap:10px;padding:12px}
+.bar b{flex:1;min-width:0}
+.chat .bar b{text-align:center;font:20px Bas,serif}
+.sub{padding:0 12px 10px;overflow-wrap:anywhere}
+.tab{align-self:flex-start;margin-left:12px;padding:6px 0;font-size:13px;font-weight:700;border-bottom:2px solid #fff}
+#list{flex:1;overflow-y:auto;border-top:1px solid #222}
+.chat .item{border:0}
+form{display:flex;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+form input{flex:1;min-width:0;background:#181818;padding:10px;border-radius:4px}
+form button{background:#fff;color:#000;border-radius:4px;padding:0 14px;font-weight:700}
+#attach{background:none;color:#fff;padding:0 4px}
+.deck{display:block;background:#1c1c1c;border-radius:6px;padding:8px 12px;margin-top:4px}
+.deck .i{font-size:16px}
+p.note{padding:12px;color:#999}
+[hidden]{display:none!important}
+</style>
+<main>
+<section id="home"></section>
+<section id="party" hidden></section>
+<section id="me" hidden><p class="note" id="name"></p></section>
+<section id="search" hidden><form class="find" id="find" role="search"><input id="q" type="search" placeholder="Search users and decks" maxlength="80"></form><div id="found"></div></section>
+<section id="view" hidden></section>
+</main>
+<nav>
+<button data-tab="home" class="on" aria-label="Home"><img src="/home.png" alt=""></button>
+<button data-tab="search" aria-label="Search"><i class="i">&#xe95a;</i></button>
+<button data-tab="party" aria-label="Parties"><img src="/party.png" alt=""></button>
+<button data-tab="me" aria-label="Profile"><img class="pic" id="avatar" alt=""></button>
+</nav>
+<div class="sheet" hidden><div class="bar"><button id="back" class="i" aria-label="Back"></button><img class="pic" id="apic" alt=""><b id="head"></b><button id="close" class="i" aria-label="Close">&#xe911;</button></div><div class="sub" id="sub"></div><span class="tab" id="tab"></span><div id="list"></div><form><button type="button" id="attach" class="i" aria-label="Send photo">&#xe966;</button><input id="photo" type="file" accept="image/*" hidden><input id="msg" maxlength="500"><button id="post"></button></form></div>
+<script>
+const $ = s => document.querySelector(s);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const api = async (u, body) => {
+  const r = await fetch(u, body && {method: 'POST', headers: {'X-Goldfish': '1'}, body: JSON.stringify(body)});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
+};
+const text = b => ((b && b.message) || []).map(p => p.text || (p.userMention ? '@' + p.userMention.username : '')).join('');
+const seen = new Set();
+let target = '', party = false;
+const ic = code => el('i', 'i', String.fromCodePoint(code));
+const pic = u => { const i = el('img', 'pic'); i.alt = ''; if (u && u.photo) i.src = u.photo.url; return i; };
+const when = t => { const d = new Date(t); return t && !isNaN(d) ? d.toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : ''; };
+function entry(user, time, msg, m = {}) {
+  const row = el('div', 'item'), box = el('div'), head = el('div');
+  head.append(el('b', '', (user && user.username) || '?'), ' ', el('small', '', when(time)));
+  const extra = [], rec = m.screenRecording;
+  for (const x of [m.image, m.sticker && m.sticker.image]) if (x && x.url) { const i = el('img', 'att'); i.alt = 'Attached image'; i.loading = 'lazy'; i.src = x.url; extra.push(i); }
+  if (rec && rec.videoUrl) { const v = el('video', 'att'); v.controls = true; v.preload = 'none'; v.playsInline = true; if (rec.previewImageUrl) v.poster = rec.previewImageUrl; v.src = rec.videoUrl; extra.push(v); }
+  for (const e of m.embeds || []) {
+    const d = e.deck, url = (e.image && e.image.url) || (d && d.initialCard && d.initialCard.backgroundImage && d.initialCard.backgroundImage.url);
+    if (url) { const i = el('img', 'att'); i.alt = 'Attached image'; i.loading = 'lazy'; i.src = url; extra.push(i); }
+    if (d) {
+      const b = el('button', 'deck');
+      b.append(ic(0xe94a), ' Play ' + ((d.creator && d.creator.username) || 'this') + "'s deck");
+      b.onclick = () => { $('#close').onclick(); view(make(d)); };
+      extra.push(b);
+    }
+  }
+  box.append(head, el('div', '', msg || (extra.length ? '' : '[attachment]')), ...extra);
+  row.append(pic(user), box);
+  return row;
+}
+let busy = false, size = 12, timer = 0, reload = null, send = null;
+
+function stop(except) {
+  for (const a of $('#home').children) if (a !== except && a.stop) a.stop();
+}
+function add(d) { $('#home').append(make(d)); }
+function make(d) {
+  const a = el('article'), card = el('div', 'card'), row = el('div', 'row');
+  const u = d.creator || {}, bg = d.initialCard && d.initialCard.backgroundImage;
+  const cover = () => {
+    const i = el('img'), b = el('button', 'play');
+    b.setAttribute('aria-label', 'Play'); b.append(ic(0xe94a));
+    i.loading = 'lazy'; i.alt = ''; if (bg) i.src = bg.url;
+    b.onclick = () => { stop(a); const f = el('iframe'); f.src = '/play/' + d.deckId + '/'; f.allow = 'autoplay; accelerometer'; card.replaceChildren(f); };
+    card.replaceChildren(i, b);
+  };
+  a.stop = () => { if (card.querySelector('iframe')) cover(); };
+  cover();
+  let fire = (d.reactions || []).find(r => r.reactionId === 'fire') || {count: 0};
+  const react = el('button'), talk = el('button'), share = el('button', 'end');
+  react.setAttribute('aria-label', 'Fire'); talk.setAttribute('aria-label', 'Comments'); share.setAttribute('aria-label', 'Share');
+  talk.append(ic(0xe912), String((d.comments && d.comments.count) || 0)); share.append(ic(0xe95d));
+  const paint = () => { const on = !!fire.isCurrentUserToggled; react.replaceChildren(ic(on ? 0xe928 : 0xe926), String(fire.count || 0)); react.classList.toggle('on', on); };
+  paint();
+  react.onclick = async () => {
+    react.disabled = true;
+    try {
+      const j = await api('/api/react', {d: d.deckId, e: !fire.isCurrentUserToggled});
+      fire = (j.toggleReaction || []).find(r => r.reactionId === 'fire') || {count: 0}; paint();
+    } catch (e) { alert(e.message); }
+    react.disabled = false;
+  };
+  talk.onclick = () => sheet({title: u.username || '?', user: u, sub: d.title, count: true, hint: 'Add a comment...', button: 'Post',
+    load: async () => (await api('/api/comments?d=' + d.deckId)).commentsV2.comments.filter(c => !c.isDeleted).map(c => entry(c.fromUser, c.createdTime, text(c.body), c)),
+    target: d.deckId, post: m => api('/api/comment', {d: d.deckId, m})});
+  share.onclick = () => shareSheet(d);
+  row.append(react, talk, share);
+  const who = el('div', 'who'), words = el('div');
+  words.append(el('b', '', u.username || '?'), ' ' + (d.title || ''));
+  who.append(pic(u), words);
+  a.append(card, row, who);
+  return a;
+}
+function view(...kids) {
+  const bar = el('div', 'bar'), back = el('button', 'i', '\ue905');
+  back.setAttribute('aria-label', 'Back'); back.onclick = () => { $('#view').replaceChildren(); $('#view').hidden = true; };
+  bar.append(back); $('#view').replaceChildren(bar, ...kids); $('#view').hidden = false; $('#view').scrollTop = 0;
+}
+function deckRow(d) {
+  const i = el('img', 'thumb'), t = el('div'), bg = d.initialCard && d.initialCard.backgroundImage;
+  i.alt = ''; i.loading = 'lazy'; if (bg) i.src = bg.url;
+  t.append(el('b', '', d.title || 'Untitled'), el('br'), el('small', '', (d.creator && d.creator.username) || ''));
+  const b = el('button', 'item'); b.append(i, t); b.onclick = () => view(make(d));
+  return b;
+}
+async function showUser(u) {
+  view(el('p', 'note', 'Loading...'));
+  const head = el('div', 'item'); head.append(pic(u), el('b', '', u.username));
+  try {
+    const list = (await api('/api/user?u=' + encodeURIComponent(u.userId))).decksForUser;
+    view(head, ...list.map(deckRow), ...(list.length ? [] : [el('p', 'note', 'No public decks.')]));
+  } catch (e) { view(head, el('p', 'note', e.message)); }
+}
+let asked = 0;
+$('#find').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('#q').value.trim(), box = $('#found'), mine = ++asked;
+  if (!q) return;
+  $('#q').blur(); box.replaceChildren(el('p', 'note', 'Searching...'));
+  try {
+    const r = (await api('/api/search?q=' + encodeURIComponent(q))).exploreSearch;
+    if (mine !== asked) return;
+    const users = (r.users || []).map(u => { const b = el('button', 'item'); b.append(pic(u), el('b', '', u.username)); b.onclick = () => showUser(u); return b; });
+    const decks = (r.decks || []).map(deckRow);
+    box.replaceChildren(...(users.length ? [el('p', 'note', 'Users'), ...users] : []), ...(decks.length ? [el('p', 'note', 'Decks'), ...decks] : []));
+    if (!box.children.length) box.append(el('p', 'note', 'Nothing found.'));
+  } catch (err) { box.replaceChildren(el('p', 'note', err.message)); }
+};
+function open(o) {
+  clearInterval(timer);
+  const s = $('.sheet');
+  s.classList.toggle('chat', !!o.chat);
+  $('#back').hidden = !o.chat; $('#close').hidden = !!o.chat;
+  $('#back').textContent = String.fromCodePoint(0xe905);
+  $('#apic').hidden = !o.user; $('#apic').removeAttribute('src');
+  if (o.user && o.user.photo) $('#apic').src = o.user.photo.url;
+  $('#head').textContent = o.title;
+  $('#sub').textContent = o.sub || ''; $('#sub').hidden = !o.sub;
+  $('#tab').hidden = !o.count; $('#tab').textContent = 'COMMENTS';
+  $('#list').replaceChildren(el('p', 'note', 'Loading...'));
+  $('.sheet form').hidden = !o.post; s.hidden = false;
+}
+async function sheet(o) {
+  open(o); $('#msg').value = ''; $('#msg').placeholder = o.hint; $('#post').replaceChildren(o.button);
+  send = o.post; target = o.target; party = !!o.chat;
+  const mine = reload = async () => {
+    try {
+      const rows = await o.load();
+      if (mine !== reload || $('.sheet').hidden) return;
+      if (o.chat) rows.reverse();
+      const l = $('#list'), end = l.scrollHeight - l.scrollTop - l.clientHeight < 40;
+      l.replaceChildren(...rows);
+      if (o.count) $('#tab').textContent = rows.length + ' COMMENTS';
+      if (!rows.length) l.append(el('p', 'note', 'Nothing here yet.'));
+      if (o.chat && end) l.scrollTop = l.scrollHeight;
+    } catch (e) { $('#list').replaceChildren(el('p', 'note', e.message)); }
+  };
+  await mine();
+  if (o.chat && mine === reload && !$('.sheet').hidden) timer = setInterval(mine, 5000);
+}
+$('.sheet form').onsubmit = async e => {
+  e.preventDefault();
+  const input = $('#msg'), button = $('#post'), m = input.value.trim();
+  if (!m || button.disabled) return;
+  button.disabled = true;
+  try { await send(m); input.value = ''; await reload(); } catch (err) { alert(err.message); }
+  button.disabled = false;
+};
+$('#attach').onclick = () => $('#photo').click();
+$('#photo').onchange = async () => {
+  const file = $('#photo').files[0], to = target, button = $('#attach');
+  $('#photo').value = '';
+  if (!file || !confirm(party ? 'To send images in parties, you must create a throwaway deck first. Create it and send?' : 'Post this photo as a comment?')) return;
+  button.disabled = true; $('#post').disabled = true; $('#post').textContent = '...';
+  const label = party ? 'Send' : 'Post';
+  try {
+    const bmp = await createImageBitmap(file, {imageOrientation: 'from-image'}), k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k) || 1; c.height = Math.round(bmp.height * k) || 1;
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    await api('/api/image', {t: to, m: $('#msg').value.trim(), data: c.toDataURL('image/png').split(',')[1]});
+    $('#msg').value = '';
+    if (reload) await reload();
+  } catch (e) { alert(e.message); }
+  button.disabled = false; $('#post').disabled = false; $('#post').textContent = label;
+};
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+$('#close').onclick = $('#back').onclick = () => { clearInterval(timer); reload = null; $('.sheet').hidden = true; };
+const parties = async () => (await api('/api/parties')).parties.parties;
+function line(icon, label) {
+  const b = el('button', 'item'), t = el('span', '', label);
+  b.append(icon, t); b.label = t;
+  return b;
+}
+async function shareSheet(d) {
+  open({title: 'Share'});
+  reload = null;
+  const link = 'https://castle.xyz/d/' + d.deckId;
+  const copy = line(ic(0xe941), 'Copy link');
+  copy.onclick = async () => { await navigator.clipboard.writeText(link); copy.label.textContent = 'Copied'; };
+  try {
+    const list = await parties();
+    $('#list').replaceChildren(copy, ...list.map(p => {
+      const b = line(pic(), p.name || p.partyId);
+      b.onclick = async () => {
+        b.disabled = true;
+        try { await api('/api/share', {c: p.chatChannel.chatChannelId, m: link, d: d.deckId}); b.label.textContent = 'Sent to ' + (p.name || p.partyId); }
+        catch (e) { alert(e.message); b.disabled = false; }
+      };
+      return b;
+    }));
+  } catch (e) { $('#list').replaceChildren(copy, el('p', 'note', e.message)); }
+}
+async function showParties() {
+  const box = $('#party'), title = el('div', 'title');
+  title.append(el('h1', '', 'Parties'));
+  box.replaceChildren(title, el('p', 'note', 'Loading...'));
+  try {
+    const list = await parties();
+    box.replaceChildren(title, ...list.map(p => {
+      const c = p.chatChannel.chatChannelId, b = el('button', 'item'), t = el('div');
+      t.append(el('b', '', p.name || p.partyId), el('br'), el('small', '', p.userIds.length + ' members'));
+      b.append(pic(), t);
+      b.onclick = () => sheet({title: p.name || 'Party', chat: true, hint: 'Say something...', button: 'Send',
+        load: async () => (await api('/api/chat?c=' + encodeURIComponent(c))).chatMessages.chatMessages.map(m => entry(m.fromUser, m.createdTime, text(m.body), m)),
+        target: p.partyId, post: m => api('/api/send', {c, m})});
+      return b;
+    }));
+    if (!list.length) box.append(el('p', 'note', 'No parties.'));
+  } catch (e) { box.replaceChildren(title, el('p', 'note', e.message)); }
+}
+async function more() {
+  if (busy) return;
+  busy = true;
+  try {
+    for (const d of (await api('/api/feed?n=' + size)).paginateFeed) if (!seen.has(d.deckId)) { seen.add(d.deckId); add(d); }
+    size += 12;
+  } catch (e) { alert(e.message); }
+  busy = false;
+}
+$('#home').addEventListener('scroll', () => {
+  const h = $('#home'), at = Math.round(h.scrollLeft / h.clientWidth);
+  stop(h.children[at]);
+  if (at > h.children.length - 4) more();
+}, {passive: true});
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
+  for (const o of document.querySelectorAll('nav button')) o.classList.toggle('on', o === b);
+  const next = $('#' + b.dataset.tab), prev = document.querySelector('section:not([hidden])');
+  for (const s of document.querySelectorAll('section')) s.hidden = s !== next;
+  if (next !== prev) {
+    // M3 Expressive slow spatial spring, sliding in from the side of the tapped tab
+    const tabs = ['home', 'search', 'party', 'me'], from = tabs.indexOf(next.id) > tabs.indexOf(prev.id) ? 72 : -72;
+    next.animate([{transform: `translateX(${from}px)`}, {transform: 'none'}], {duration: 650, easing: 'cubic-bezier(.39,1.29,.35,.98)'});
+    next.animate([{opacity: 0}, {opacity: 1}], {duration: 300, easing: 'cubic-bezier(.34,.8,.34,1)'});
+  }
+  $('#close').onclick(); stop(); $('#view').replaceChildren();
+  if (b.dataset.tab === 'party') showParties();
+};
+api('/api/me').then(j => { $('#name').textContent = '@' + j.me.username; if (j.me.photo) $('#avatar').src = j.me.photo.url; }).catch(e => $('#name').textContent = e.message);
+more();
+</script>
